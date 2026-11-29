@@ -200,6 +200,9 @@ pub fn merge_opencode_launch_config(
         allow_single_quoted_strings: false,
         allow_hexadecimal_numbers: false,
         allow_unary_plus_numbers: false,
+        allow_bare_decimal_point_numbers: false,
+        allow_extended_string_escapes: false,
+        allow_non_finite_numbers: false,
     };
     let mut existing = match inline.filter(|s| !s.trim().is_empty()) {
         Some(raw) => jsonc_parser::parse_to_serde_value::<Value>(raw, &parse_options)

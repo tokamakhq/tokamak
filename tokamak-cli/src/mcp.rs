@@ -156,15 +156,18 @@ fn now() -> u64 {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout(Duration::from_secs(25))
-        .build()
+    let config = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(25)))
+        .build();
+    ureq::Agent::new_with_config(config)
 }
 
-fn bounded_json(response: ureq::Response, limit: usize) -> Result<Value, String> {
+fn bounded_json(response: ureq::http::Response<ureq::Body>, limit: usize) -> Result<Value, String> {
     if response
-        .header("Content-Type")
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
         .unwrap_or("")
         .split(';')
         .next()
@@ -174,6 +177,7 @@ fn bounded_json(response: ureq::Response, limit: usize) -> Result<Value, String>
     }
     let mut body = Vec::new();
     response
+        .into_body()
         .into_reader()
         .take(limit as u64 + 1)
         .read_to_end(&mut body)
@@ -186,8 +190,8 @@ fn bounded_json(response: ureq::Response, limit: usize) -> Result<Value, String>
 
 fn http_error(error: ureq::Error) -> String {
     match error {
-        ureq::Error::Status(status, _) => format!("MCP HTTP {status}; check connection consent, email and membership (re-login if revoked or expired)"),
-        ureq::Error::Transport(_) => "MCP network request failed; no credential exchange was retried automatically".into(),
+        ureq::Error::StatusCode(status) => format!("MCP HTTP {status}; check connection consent, email and membership (re-login if revoked or expired)"),
+        _ => "MCP network request failed; no credential exchange was retried automatically".into(),
     }
 }
 
@@ -313,7 +317,7 @@ fn access_entry(name: &str, entry: &keyring::Entry) -> Result<Connection, String
     if connection.expires_at <= now() + 60 {
         let response = agent()
             .post(&format!("{}/auth/mcp/token", connection.issuer))
-            .send_form(&[
+            .send_form([
                 ("grant_type", "refresh_token"),
                 ("client_id", CLIENT),
                 ("resource", &connection.resource),
@@ -400,7 +404,7 @@ fn login(name: &str, options: &ArgMatches) -> Result<(), String> {
     let _lock = connection_lock(name)?;
     let response = client
         .post(&format!("{issuer}/auth/mcp/token"))
-        .send_form(&[
+        .send_form([
             ("grant_type", "authorization_code"),
             ("client_id", CLIENT),
             ("resource", &resource),
@@ -587,18 +591,18 @@ fn forward(
         .clone();
     let response = agent()
         .post(&connection.resource)
-        .set(
+        .header(
             "Authorization",
             &format!("Bearer {}", connection.access_token),
         )
-        .set("X-Tokamak-User-Email", &connection.email)
-        .set("Content-Type", "application/json")
-        .set("Accept", "application/json, text/event-stream")
-        .set("MCP-Protocol-Version", &version)
+        .header("X-Tokamak-User-Email", &connection.email)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .header("MCP-Protocol-Version", &version)
         .send_json(message)
         .map_err(http_error)?;
     if message.get("id").is_none_or(|identity| identity.is_null()) {
-        if response.status() != 202 {
+        if response.status().as_u16() != 202 {
             return Err("Unexpected notification response".into());
         }
         return Ok(None);

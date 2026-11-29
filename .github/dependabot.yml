@@ -27,12 +27,20 @@ updates:
     commit-message:
       prefix: "chore(docker)"
 
-  # Application dependencies: grouped weekly PRs, patch and minor only.
+  # Application dependencies: grouped weekly PRs, patch and minor only. A major
+# version is a deliberate change with code and test work, so it is never a bot PR;
+# a new release ages a week before it is proposed.
   - package-ecosystem: gomod
     directories:
       - "/tokamak-services/services/*"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       go-minor-and-patch:
         update-types: ["minor", "patch"]
@@ -42,11 +50,14 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
     groups:
       npm-minor-and-patch:
         update-types: ["minor", "patch"]
     ignore:
-      - dependency-name: "@tanstack/react-table"
+      - dependency-name: "*"
         update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
@@ -54,6 +65,12 @@ updates:
     directory: "/tokamak-cli"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       cargo-minor-and-patch:
         update-types: ["minor", "patch"]

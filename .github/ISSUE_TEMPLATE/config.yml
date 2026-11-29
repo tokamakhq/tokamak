@@ -6,3 +6,6 @@ contact_links:
   - name: Documentation
     url: https://github.com/tokamakhq/tokamak/tree/main/tokamak-docs/content/docs
     about: Guides and API reference live in the repository.
+  - name: Question or idea
+    url: https://github.com/tokamakhq/tokamak/discussions
+    about: Ask in Discussions instead of opening an issue.

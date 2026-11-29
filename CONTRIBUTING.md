@@ -12,7 +12,7 @@ problems privately as described in [SECURITY.md](SECURITY.md), never in a public
   commit you tested, reproduction steps and logs with secrets removed.
 - **Code, tests and docs:** open a pull request. For anything larger than a small fix,
   open an issue first so we can agree on the approach.
-- **Questions:** use GitHub Discussions if enabled, otherwise an issue labelled `question`.
+- **Questions:** use [GitHub Discussions](https://github.com/tokamakhq/tokamak/discussions); see [SUPPORT.md](SUPPORT.md).
 
 ## Development setup
 

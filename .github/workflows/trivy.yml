@@ -44,7 +44,7 @@ jobs:
 
       # Report pass: lists CRITICAL/HIGH/MEDIUM, never blocks (exit-code 0).
       - name: Trivy scan (report)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -91,7 +91,7 @@ jobs:
       # PR gate: fails on fixable HIGH/CRITICAL. Reuses the DB from the report pass.
       - name: Trivy scan (PR gate)
         if: github.event_name == 'pull_request'
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
           TRIVY_SKIP_DB_UPDATE: "true"
           TRIVY_SKIP_CHECK_UPDATE: "true"

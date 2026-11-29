@@ -15,33 +15,33 @@ packages:
 # Centralizing here prevents version drift across web / docs / @tokamak/ui.
 catalog:
   # React stack (pinned exact — renderer shim compatibility).
-  react: 19.2.3
-  react-dom: 19.2.3
-  '@types/react': ^19.2.14
-  '@types/react-dom': ^19.2.3
+  react: 19.3.1
+  react-dom: 19.3.1
+  '@types/react': ^19.3.3
+  '@types/react-dom': ^19.3.0
 
   # TypeScript
   typescript: ^5.9.3
 
   # Tailwind v4 stack
-  tailwindcss: ^4.2.1
-  '@tailwindcss/vite': ^4.2.1
-  '@tailwindcss/postcss': ^4.2.1
+  tailwindcss: ^4.3.5
+  '@tailwindcss/vite': ^4.3.5
+  '@tailwindcss/postcss': ^4.3.5
 
   # Design-system primitives (clsx + tailwind-merge -> cn(); CVA for variants).
   clsx: ^2.1.1
-  tailwind-merge: ^3.4.0
+  tailwind-merge: ^3.7.1
   class-variance-authority: ^0.7.1
 
 
   # Storybook 10.x — react-vite builder (used by @tokamak/ui). 10.x drops the
   # @vitest/mocker 3.x dependency that 9.x pins (GHSA-82fw-gwwq-j7x9) and is
   # what @storybook/test-runner 0.26 requires.
-  storybook: ^10.6.2
-  '@storybook/react': ^10.6.2
-  '@storybook/react-vite': ^10.6.2
-  '@storybook/addon-a11y': ^10.6.2
-  '@storybook/addon-themes': ^10.6.2
+  storybook: ^10.6.9
+  '@storybook/react': ^10.6.9
+  '@storybook/react-vite': ^10.6.9
+  '@storybook/addon-a11y': ^10.6.9
+  '@storybook/addon-themes': ^10.6.9
   '@vitejs/plugin-react': ^5.1.1
 
 # Dependencies whose build/install scripts are allowed to run. pnpm v10 blocks

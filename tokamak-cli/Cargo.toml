@@ -27,7 +27,7 @@ rand = "0.8"
 fs2 = "0.4"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 url = "2.5"
-base64 = "0.22"
+base64 = "0.23"
 crossterm = "0.28"
 tempfile = "3"
 toml_edit = { version = "0.22", features = ["serde"] }

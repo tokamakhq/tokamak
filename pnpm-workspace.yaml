@@ -21,7 +21,7 @@ catalog:
   '@types/react-dom': ^19.3.0
 
   # TypeScript
-  typescript: ^5.9.3
+  typescript: ^7.0.2
 
   # Tailwind v4 stack
   tailwindcss: ^4.3.5

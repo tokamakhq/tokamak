@@ -93,21 +93,24 @@ pub const IO_TIMEOUT: Duration = Duration::from_secs(60);
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .redirects(5)
+        let config = ureq::Agent::config_builder()
+            // Any HTTP status is a response, not an error (fetch semantics).
+            .http_status_as_error(false)
+            .max_redirects(5)
             // Match what the TS client got from fetch: the Authorization header
             // follows a same-host redirect (the API answers /auth/me with a 308 to
             // /v1/me/identity and the bearer has to survive that hop) but is
             // stripped the moment a redirect crosses hosts, so a redirect to
             // another origin can never carry the API key. ureq's default is
             // `Never`, which is safe but would break that same-host hop.
-            .redirect_auth_headers(ureq::RedirectAuthHeaders::SameHost)
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::SameHost)
             // ureq would otherwise send its own User-Agent; ours is set per-request.
-            .user_agent(&tokamak_cli_user_agent())
-            .timeout_connect(CONNECT_TIMEOUT)
-            .timeout_read(IO_TIMEOUT)
-            .timeout_write(IO_TIMEOUT)
-            .build()
+            .user_agent(tokamak_cli_user_agent())
+            .timeout_connect(Some(CONNECT_TIMEOUT))
+            .timeout_per_read(Some(IO_TIMEOUT))
+            .timeout_per_write(Some(IO_TIMEOUT))
+            .build();
+        ureq::Agent::new_with_config(config)
     })
 }
 
@@ -123,40 +126,36 @@ pub fn http_request(
     body: Option<&str>,
     timeout: Option<Duration>,
 ) -> Result<HttpResponse, String> {
-    let mut request = agent().request(method, url);
+    let mut builder = ureq::http::Request::builder().method(method).uri(url);
     for (key, value) in with_tokamak_client_headers(headers) {
-        request = request.set(&key, &value);
+        builder = builder.header(key, value);
     }
+    let request = builder
+        .body(body.unwrap_or("").to_string())
+        .map_err(|err| err.to_string())?;
+
+    let mut configured = agent().configure_request(request);
     if let Some(t) = timeout {
-        request = request.timeout(t);
+        configured = configured.timeout_global(Some(t));
     }
+    let response = agent()
+        .run(configured.build())
+        .map_err(|err| err.to_string())?;
 
-    let result = match body {
-        Some(payload) => request.send_string(payload),
-        None => request.call(),
-    };
-
-    let response = match result {
-        Ok(response) => response,
-        Err(ureq::Error::Status(_, response)) => response,
-        Err(ureq::Error::Transport(transport)) => {
-            let message = transport.message().map(|m| m.to_string());
-            return Err(message.unwrap_or_else(|| transport.to_string()));
-        }
-    };
-
-    let status = response.status();
+    let status = response.status().as_u16();
     let headers = response
-        .headers_names()
-        .into_iter()
-        .filter_map(|name| {
-            response
-                .header(&name)
-                .map(|value| (name.to_ascii_lowercase(), value.to_string()))
+        .headers()
+        .iter()
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|value| (name.as_str().to_ascii_lowercase(), value.to_string()))
         })
         .collect();
     let mut body = Vec::new();
     response
+        .into_body()
         .into_reader()
         .read_to_end(&mut body)
         .map_err(|err| err.to_string())?;

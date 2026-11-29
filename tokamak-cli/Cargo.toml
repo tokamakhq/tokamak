@@ -6,7 +6,7 @@ name = "tokamak-cli"
 version = "2.6.0"
 edition = "2021"
 description = "Tokamak CLI — auth, usage, and agent launchers for the Tokamak AI API router"
-license = "Apache-2.0"
+license = "MIT"
 publish = false
 
 [[bin]]

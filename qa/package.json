@@ -1,7 +1,7 @@
 {
   "name": "@tokamak/qa",
   "version": "0.1.0",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "private": true,
   "description": "end-to-end suite for Tokamak: the Playwright flows run against a stack, and their tester-army/e2e form (*.e2e.ts) that replays from a committed cache with no model.",
   "type": "module",

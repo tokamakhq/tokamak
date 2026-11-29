@@ -1,8 +1,6 @@
 Tokamak
-Copyright 2026 Tokamak contributors
-
-This product includes software developed by the Tokamak project
-(https://github.com/tokamakhq/tokamak).
+Copyright (c) 2026 Tokamak contributors, licensed under the MIT License (see LICENSE).
+https://github.com/tokamakhq/tokamak
 
 Third-party components keep their own licences. The gitleaks rule set vendored
 under scripts/security and tokamak-services/services/core (guardrail rules) is

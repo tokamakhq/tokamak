@@ -12,7 +12,7 @@ export function LandingFooter() {
       />
       <div className="relative max-w-[1400px] mx-auto p-5 flex flex-col md:flex-row items-center justify-between gap-4">
         <p className="font-light text-[13px] md:text-[14px] text-white/80 text-center md:text-left">
-          Tokamak is open source under the Apache License 2.0.{" "}
+          Tokamak is open source under the MIT License.{" "}
           <span className="block md:inline">© {new Date().getFullYear()} Tokamak contributors.</span>
         </p>
         <div className="flex items-center gap-3 shrink-0">

@@ -34,7 +34,7 @@ You do not pick a tool for the agent. Any client can use its key, whether Claude
 Store the key in your CI or secret manager and use it like any Tokamak key:
 
 ```bash
-curl https://api.tokamak.sh/v1/chat/completions \
+curl https://gateway.example.com/v1/chat/completions \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model": "anthropic/claude-sonnet-5", "max_tokens": 512, "messages": [{"role": "user", "content": "Summarise the failing test."}]}'

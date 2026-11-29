@@ -180,9 +180,9 @@ mod tests {
     /// the guard belongs next to the spawn rather than in every caller.
     #[test]
     fn only_plain_http_urls_are_handed_to_the_browser() {
-        assert!(is_safe_browser_url("https://tokamak.sh"));
+        assert!(is_safe_browser_url("https://app.example.com"));
         assert!(is_safe_browser_url(
-            "https://tokamak.sh/auth/cli?code=AB-cd_12&state=x%20y"
+            "https://app.example.com/auth/cli?code=AB-cd_12&state=x%20y"
         ));
         assert!(is_safe_browser_url("http://localhost:8080/callback"));
 

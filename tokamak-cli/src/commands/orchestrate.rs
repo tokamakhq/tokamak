@@ -385,7 +385,7 @@ mod tests {
     fn bridge_gates_ordinary_profiles_and_preserves_every_explicit_model_key() {
         let _home = isolated_home();
         save_tokamak_config(&TokamakConfig {
-            api_endpoint: "https://api.tokamak.sh".into(),
+            api_endpoint: "https://gateway.example.com".into(),
             api_key: "test-only".into(),
             default_model: "catalog/saved".into(),
             ..Default::default()
@@ -427,7 +427,7 @@ mod tests {
     fn bridge_and_spawn_reset_saved_models_but_preserve_explicit_profiles() {
         let home = isolated_home();
         save_tokamak_config(&TokamakConfig {
-            api_endpoint: "https://api.tokamak.sh".into(),
+            api_endpoint: "https://gateway.example.com".into(),
             api_key: "test-key".into(),
             default_model: "catalog/old-model".into(),
             opus_model: Some("catalog/old-opus".into()),
@@ -490,7 +490,7 @@ mod tests {
     fn bridged_profiles_get_hint_headers_and_tool_search_only_for_claude_models() {
         let _home = isolated_home();
         save_tokamak_config(&TokamakConfig {
-            api_endpoint: "https://api.tokamak.sh".into(),
+            api_endpoint: "https://gateway.example.com".into(),
             api_key: "test-key".into(),
             ..Default::default()
         })
@@ -531,7 +531,7 @@ mod tests {
         let _home = isolated_home();
         save_tokamak_config(&TokamakConfig {
             api_key: "test-router-key".into(),
-            api_endpoint: "https://api.tokamak.sh".into(),
+            api_endpoint: "https://gateway.example.com".into(),
             default_model: "catalog/old-model".into(),
             ..Default::default()
         })

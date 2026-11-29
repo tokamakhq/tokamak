@@ -5,8 +5,7 @@ import { TanStackRouterVite } from "@tanstack/router-plugin/vite";
 import path from "node:path";
 
 // The platform-administrator console. Deployed separately from the customer
-// app (admin.tokamak.sh), so its bundle contains only platform surfaces — no
-// chat, no conversations, no end-user API-key management, and none of the
+// app, so its bundle contains only platform surfaces — no chat, no conversations, no end-user API-key management, and none of the
 // organization-scoped admin area.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");

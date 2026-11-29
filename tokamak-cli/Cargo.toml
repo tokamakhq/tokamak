@@ -45,9 +45,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 [dev-dependencies]
 tempfile = "3"
 
-# Small static-friendly release binaries (~4–8 MB vs Bun's ~100 MB). The
-# manifest chunking in the release workflows handles any chunk count, so the
-# drop from 5–6 chunks to 1 is transparent to old installers and updaters.
+# Small static-friendly release binaries (~4–8 MB), published as one GitHub
+# Release asset per platform (.github/workflows/release.yml).
 [profile.release]
 opt-level = "s"
 lto = "fat"

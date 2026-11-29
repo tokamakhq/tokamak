@@ -56,17 +56,15 @@ export const BASE_URL = (
 /**
  * The gateway origin for a web origin, when E2E_API_URL does not say. Local
  * stacks publish the gateway on :8080; deployments follow the
- * `<env>.tokamak.sh` → `api-<env>.tokamak.sh` convention, with the apex
- * mapping to `api.tokamak.sh`. Anything else must be named explicitly — a
+ * `<env>.example.com` → `api-<env>.example.com` convention. Anything else must be named explicitly — a
  * guess here would send every API call to the wrong backend and every flow
  * would read as the product being down.
  */
 function deriveApiOrigin(web: string): string {
   const u = new URL(web);
   if (isLocalTarget(web)) return `${u.protocol}//localhost:8080`;
-  if (u.hostname === 'tokamak.sh') return `${u.protocol}//api.tokamak.sh`;
-  const m = /^([a-z0-9-]+)\.(tokamak\.sh|example\.com)$/.exec(u.hostname);
-  if (m) return `${u.protocol}//api-${m[1]}.${m[2]}`;
+  const m = /^([a-z0-9-]+)\.example\.com$/.exec(u.hostname);
+  if (m) return `${u.protocol}//api-${m[1]}.example.com`;
   throw new Error(`cannot derive the gateway origin from ${web}; set E2E_API_URL`);
 }
 

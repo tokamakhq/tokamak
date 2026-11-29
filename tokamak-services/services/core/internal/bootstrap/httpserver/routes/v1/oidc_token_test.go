@@ -188,7 +188,7 @@ func TestResolveOIDCRedirectURIMatchesExactlyOnly(t *testing.T) {
 		"https://dev.example.com@evil.example/auth/callback",
 		// Case variation on the host is still not a byte match, and Keycloak
 		// compares bytes too.
-		"https://DEV.tokamak.sh/auth/callback",
+		"https://DEV.example.com/auth/callback",
 	} {
 		if got, ok := resolveOIDCRedirectURI(bad, deflt, extra); ok {
 			t.Errorf("redirect_uri %q was admitted as %q, want rejected", bad, got)

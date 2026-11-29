@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
 #
 # Tokamak CLI Installer
-# Downloads the compiled Tokamak CLI binary and runs initial authentication.
+# Downloads the compiled Tokamak CLI binary, verifies its SHA-256 against the
+# release manifest, installs it, and runs initial authentication.
 #
 # Usage:
-#   curl -fsSL https://tokamak.sh/install.sh | bash
-#   curl -fsSL http://localhost:3001/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.sh | bash
+#   curl -fsSL http://localhost:3001/install.sh | bash      # a self-hosted web app
+#
+# Where the binary comes from (the "release source": a URL that serves
+# manifest.json and the tokamak-<os>-<arch> binaries). In order:
+#   --releases-url <url>      this option
+#   TOKAMAK_RELEASES_URL      this environment variable (also read by `tokamak update`)
+#   the default               the latest GitHub Release of tokamakhq/tokamak
 #
 # Options:
-#   -url <url>          Override the base Tokamak URL (e.g., http://localhost:3001)
-#   --api-url <url>     Override the API URL directly (e.g., http://localhost:8080)
+#   --releases-url <url>      Override the release source (a mirror or internal server)
+#   --api-url <url>           API to sign in to (e.g., http://localhost:8080); the
+#                             default is the CLI's built-in local stack
+#
+# Environment:
+#   TOKAMAK_BAND=dev|stag     Install the `tokamak-dev` / `tokamak-stag` binary
+#                             published by a custom release source (default: tokamak)
+#   TOKAMAK_SKIP_AUTH=1       Install only; do not run `tokamak auth`
 #
 
 set -euo pipefail
@@ -26,7 +39,7 @@ BOLD='\033[1m'
 log_info()    { echo -e "${BLUE}i${NC} $1"; }
 log_success() { echo -e "${GREEN}✓${NC} $1"; }
 log_warning() { echo -e "${YELLOW}!${NC} $1"; }
-# Download details (URLs, parts, hashes) are for debugging, not for a first
+# Download details (URLs, hashes) are for debugging, not for a first
 # install: shown only with TOKAMAK_DEBUG set.
 log_detail()  { [[ -n "${TOKAMAK_DEBUG:-}" ]] && echo -e "    $1"; return 0; }
 log_error()   { echo -e "${RED}✗${NC} $1"; }
@@ -37,13 +50,13 @@ print_banner() {
     echo ""
 }
 
-detect_base_url() {
-    if [[ -n "${TOKAMAK_BASE_URL:-}" ]]; then
-        echo "${TOKAMAK_BASE_URL%/}"
+detect_releases_url() {
+    if [[ -n "${TOKAMAK_RELEASES_URL:-}" ]]; then
+        echo "${TOKAMAK_RELEASES_URL%/}"
         return
     fi
     # Rewritten for the deployment by the web build; a pipe carries no source URL.
-    echo "https://tokamak.sh" # TOKAMAK_INSTALLER_DEFAULT_URL
+    echo "https://github.com/tokamakhq/tokamak/releases/latest/download" # TOKAMAK_INSTALLER_DEFAULT_URL
 }
 
 detect_platform() {
@@ -75,30 +88,6 @@ detect_platform() {
     echo "${os}-${arch}"
 }
 
-# The CLI used to ship two linux-x64 builds because Bun emitted an AVX2-only
-# binary plus a "baseline" fallback, and the installer probed /proc/cpuinfo to
-# choose. The Rust build targets the plain x86-64 baseline, which runs on every
-# supported CPU, so both manifest entries now carry the same binary and the
-# probe is gone. `tokamak-linux-x64` is preferred; the baseline name is only a
-# fallback for a manifest that somehow publishes just that one.
-select_linux_x64_binary() {
-    local manifest="$1"
-    local cli_name="${2:-tokamak}"
-    if manifest_chunk_count "$manifest" "${cli_name}-linux-x64" >/dev/null; then
-        echo "${cli_name}-linux-x64"
-    else
-        echo "${cli_name}-linux-x64-baseline"
-    fi
-}
-
-# Print the chunk count for a binary, or fail when the manifest has no entry.
-manifest_chunk_count() {
-    local count
-    count=$(echo "$1" | grep -o "\"${2}\": *[0-9]*" | grep -o '[0-9]*$')
-    [[ -n "$count" && "$count" != "0" ]] || return 1
-    echo "$count"
-}
-
 # SHA-256 of a file, using whichever hasher this machine has: Linux ships
 # sha256sum (coreutils or busybox), macOS ships shasum, and openssl/python3
 # cover the rest. Empty only if somehow none of the four exist.
@@ -116,27 +105,30 @@ file_sha256() {
     fi
 }
 
-# Verify the reassembled download against the checksum the manifest publishes
-# as `sha256_<binary>`. This is the one moment the user is piping a remote
-# script into a shell, so a tampered or truncated download must not be run.
-# Manifests from before checksums were published simply have no entry.
-verify_download() {
-    local file="$1" manifest="$2" binary_name="$3" base_url="${4:-}"
-    local expected actual
+# The checksum the manifest publishes for a binary (`sha256_<binary>`), or
+# nothing when the manifest has no entry for it.
+manifest_sha256() {
     # `|| true`: a manifest without this key makes grep exit non-zero, and the
-    # script runs under `set -euo pipefail`, so an unguarded assignment would
-    # abort the install instead of falling through to the skip below.
-    expected=$(echo "$manifest" \
-        | grep -o "\"sha256_${binary_name}\": *\"[0-9a-fA-F]\{64\}\"" \
-        | grep -o '[0-9a-fA-F]\{64\}' | head -n1 || true)
+    # script runs under `set -euo pipefail`.
+    echo "$1" \
+        | grep -o "\"sha256_${2}\": *\"[0-9a-fA-F]\{64\}\"" \
+        | grep -o '[0-9a-fA-F]\{64\}' | head -n1 || true
+}
+
+# Verify the download against the checksum the manifest publishes as
+# `sha256_<binary>`. This is the one moment the user is piping a remote script
+# into a shell, so a tampered or truncated download must not be run.
+verify_download() {
+    local file="$1" manifest="$2" binary_name="$3" releases_url="${4:-}"
+    local expected actual
+    expected=$(manifest_sha256 "$manifest" "$binary_name")
 
     if [[ -z "$expected" ]]; then
-        # Pre-checksum manifests have no entry, so refusing here would strand
-        # every client that meets one. Warn rather than log quietly: someone
-        # who can serve the manifest can also just drop the key to switch
-        # verification off, and that should not pass unremarked.
-        log_warning "Manifest publishes no checksum for ${binary_name} — installing unverified."
-        return 0
+        # Fail closed: a manifest entry always carries the checksum, so a
+        # missing one means a broken or tampered manifest.
+        log_error "The manifest publishes no checksum for ${binary_name}."
+        rm -f "$file"
+        exit 1
     fi
 
     actual=$(file_sha256 "$file")
@@ -147,7 +139,7 @@ verify_download() {
         log_error "Cannot verify the download: no SHA-256 tool found."
         echo "  Install one of: coreutils (sha256sum), perl (shasum), openssl, or python3."
         echo "  Or download and verify manually:"
-        echo "    curl -fsSL ${base_url}/cli/manifest.json"
+        echo "    curl -fsSL ${releases_url}/manifest.json"
         rm -f "$file"
         exit 1
     fi
@@ -187,63 +179,46 @@ prepare_macos_binary() {
 }
 
 install_binary() {
-    local base_url="$1"
+    local releases_url="$1"
     local platform="$2"
-    # `tokamak` (prod) or `tokamak-<band>`: both the asset prefix and the
-    # installed file name. Defaults to prod for callers that pass two args.
+    # `tokamak` or `tokamak-<band>`: both the asset prefix and the installed
+    # file name. Defaults to `tokamak` for callers that pass two args.
     local cli_name="${3:-tokamak}"
 
-    local manifest_url="${base_url}/cli/manifest.json"
+    local manifest_url="${releases_url}/manifest.json"
+    local binary_name="${cli_name}-${platform}"
 
-    log_detail "Downloading ${cli_name} for ${platform}"
+    log_detail "Downloading ${binary_name} from ${releases_url}"
 
     # Download manifest
     local manifest
     manifest=$(curl -fsSL "$manifest_url" 2>/dev/null) || {
-        log_error "Failed to download CLI manifest from ${manifest_url}"
+        log_error "Failed to download the release manifest from ${manifest_url}"
         exit 1
     }
 
-    # Validate manifest is JSON (not HTML fallback)
+    # Validate manifest is JSON (not an HTML error page)
     if echo "$manifest" | grep -qi '<!DOCTYPE\|<html'; then
-        log_error "CLI manifest not found (got HTML fallback). The release may not include CLI binaries yet."
+        log_error "Release manifest not found (got HTML). The release source may not publish CLI binaries yet."
         exit 1
     fi
 
-    local binary_name
-    if [[ "$platform" == "linux-x64" ]]; then
-        binary_name=$(select_linux_x64_binary "$manifest" "$cli_name")
-    else
-        binary_name="${cli_name}-${platform}"
-    fi
-
-    local chunk_count
-    if ! chunk_count=$(manifest_chunk_count "$manifest" "$binary_name"); then
+    if [[ -z "$(manifest_sha256 "$manifest" "$binary_name")" ]]; then
         log_error "No CLI binary available for platform: ${platform}"
         exit 1
     fi
 
-    log_detail "Downloading ${chunk_count} part(s)"
-
+    local binary_url="${releases_url}/${binary_name}"
     local tmp
     tmp=$(mktemp)
-    > "$tmp"
 
-    local i
-    for ((i = 0; i < chunk_count; i++)); do
-        local part_name
-        part_name=$(printf "%s.part-%02d" "$binary_name" "$i")
-        local part_url="${base_url}/cli/${part_name}"
+    curl -fsSL "$binary_url" -o "$tmp" || {
+        log_error "Failed to download ${binary_url}"
+        rm -f "$tmp"
+        exit 1
+    }
 
-        log_detail "Part $((i + 1))/${chunk_count}: ${part_name}"
-        curl -fsSL "$part_url" >> "$tmp" || {
-            log_error "Failed to download ${part_name}"
-            rm -f "$tmp"
-            exit 1
-        }
-    done
-
-    verify_download "$tmp" "$manifest" "$binary_name" "$base_url"
+    verify_download "$tmp" "$manifest" "$binary_name" "$releases_url"
 
     chmod +x "$tmp"
 
@@ -296,58 +271,47 @@ main() {
     print_banner
 
     # Parse arguments
-    local base_url_override=""
+    local releases_url_override=""
     local api_url_override=""
     while [[ $# -gt 0 ]]; do
         case $1 in
-            -url|--url)       base_url_override="$2"; shift 2 ;;
-            --api-url)        api_url_override="$2"; shift 2 ;;
+            --releases-url)   releases_url_override="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+            --api-url)        api_url_override="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
             *)                shift ;;
         esac
     done
 
-    # Resolve base URL
-    local base_url
-    if [[ -n "$base_url_override" ]]; then
-        base_url="${base_url_override%/}"
+    # Resolve the release source
+    local releases_url
+    if [[ -n "$releases_url_override" ]]; then
+        releases_url="${releases_url_override%/}"
     else
-        base_url=$(detect_base_url)
+        releases_url=$(detect_releases_url)
     fi
 
-    # Resolve API URLs to web URLs (CLI binaries are served from the web app)
-    case "$base_url" in
-        *api.tokamak.sh*)   base_url="https://tokamak.sh" ;;
-        *api-dev.example.com*) base_url="https://dev.example.com" ;;
-        *api-stag.example.com*) base_url="https://stag.example.com" ;;
-        *localhost:8080*)   base_url="http://localhost:3001" ;;
-    esac
-
-    # Deployment band, from the host. The dev and stag bands install as
-    # `tokamak-dev` / `tokamak-stag` from `tokamak-<band>-<platform>` assets and
-    # keep their own ~/.tokamak-<band>; prod is plain `tokamak` from the
-    # historical asset names. See tokamak-cli/src/band.rs.
+    # Binary name: plain `tokamak`, or a band's own binary (see
+    # tokamak-cli/src/band.rs) when the release source publishes one.
     local cli_name="tokamak"
-    case "$base_url" in
-        *dev.example.com*)  cli_name="tokamak-dev" ;;
-        *stag.example.com*) cli_name="tokamak-stag" ;;
-    esac
-
     local label=""
-    case "$cli_name" in
-        tokamak-dev)  label=" (development)" ;;
-        tokamak-stag) label=" (staging)" ;;
+    case "${TOKAMAK_BAND:-}" in
+        dev|development)  cli_name="tokamak-dev";  label=" (development)" ;;
+        stag|staging|stg) cli_name="tokamak-stag"; label=" (staging)" ;;
     esac
-    # A non-standard host (localhost, a preview) is worth naming; the usual ones are not.
-    [[ "$base_url" =~ ^https://(dev\.|stag\.)?(tokamak\.sh|example\.com)/?$ ]] || label="${label} from ${base_url}"
-    log_detail "Base URL: ${base_url}"
+    log_detail "Release source: ${releases_url}"
     log_info "Installing Tokamak${label}..."
 
     # Detect platform and download binary
     local platform
     platform=$(detect_platform)
-    install_binary "$base_url" "$platform" "$cli_name"
+    install_binary "$releases_url" "$platform" "$cli_name"
 
     echo ""
+
+    if [[ "${TOKAMAK_SKIP_AUTH:-}" == "1" ]]; then
+        echo -e "${GREEN}${BOLD}Installed.${NC} Run '${cli_name} auth' to sign in."
+        echo ""
+        return 0
+    fi
 
     # Run auth flow via the installed binary
     log_info "Signing in..."
@@ -358,7 +322,7 @@ main() {
         auth_args+=(--api-url "$api_url_override")
     fi
 
-    TOKAMAK_BASE_URL="$base_url" "$cli_name" auth ${auth_args[@]+"${auth_args[@]}"} </dev/tty
+    "$cli_name" auth ${auth_args[@]+"${auth_args[@]}"} </dev/tty
 
     echo ""
     echo -e "${GREEN}${BOLD}Setup complete!${NC}"

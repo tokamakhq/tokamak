@@ -4,9 +4,14 @@
 // between `tokamak`, `tokamak-dev` and `tokamak-stag`:
 //
 //   band  binary name    config dir        API                          web
-//   prod  tokamak        ~/.tokamak        https://api.tokamak.sh       https://tokamak.sh
+//   prod  tokamak        ~/.tokamak        http://localhost:8080         http://localhost:3001
 //   dev   tokamak-dev    ~/.tokamak-dev    https://api-dev.example.com   https://dev.example.com
 //   stag  tokamak-stag   ~/.tokamak-stag   https://api-stag.example.com  https://stag.example.com
+//
+// The URLs are placeholders. The prod band defaults to the self-hosted local
+// stack; dev and stag are examples to replace in this file when you operate
+// such environments. Every default is overridable at run time with
+// TOKAMAK_BASE_URL / `tokamak auth --api-url`.
 //
 // Separate config dirs are what make the bands isolated: each holds its own
 // config.json (API key, endpoint, model), orchestrator state and (on Windows)
@@ -23,9 +28,8 @@
 //      what CI stamps into a band-specific release binary.
 //   4. prod.
 //
-// The prod band is byte-for-byte the CLI's historical behaviour: same paths,
-// same URLs, same `tokamak-<os>-<arch>` release binary names. Nothing in the
-// field changes.
+// The prod band is the plain `tokamak` command: `~/.tokamak` and the
+// `tokamak-<os>-<arch>` release binary names.
 
 use std::sync::OnceLock;
 
@@ -85,23 +89,23 @@ impl Band {
 
     pub fn api_url(self) -> &'static str {
         match self {
-            Band::Prod => "https://api.tokamak.sh",
+            Band::Prod => "http://localhost:8080",
             Band::Dev => "https://api-dev.example.com",
             Band::Stag => "https://api-stag.example.com",
         }
     }
 
-    /// The web app origin: hosts the SPA, `/cli/manifest.json` and the installers.
+    /// The web app origin: hosts the SPA and the `/cli/authorize` approval page.
     pub fn web_url(self) -> &'static str {
         match self {
-            Band::Prod => "https://tokamak.sh",
+            Band::Prod => "http://localhost:3001",
             Band::Dev => "https://dev.example.com",
             Band::Stag => "https://stag.example.com",
         }
     }
 
-    /// Which band a URL belongs to, by its host. Checks the suffixed hosts first
-    /// so `api-dev.example.com` is never mistaken for the apex.
+    /// Which band a URL belongs to, by its host. Only the dev and stag
+    /// placeholder hosts name a band; the prod band is the fallback.
     pub fn for_url(url: &str) -> Option<Band> {
         let lower = url.to_ascii_lowercase();
         for band in [Band::Dev, Band::Stag] {
@@ -110,9 +114,6 @@ impl Band {
             if host_matches(&lower, api) || host_matches(&lower, web) {
                 return Some(band);
             }
-        }
-        if host_matches(&lower, "api.tokamak.sh") || host_matches(&lower, "tokamak.sh") {
-            return Some(Band::Prod);
         }
         None
     }
@@ -141,7 +142,7 @@ impl Band {
 /// True when `host` appears in `url` as the whole host — at the start or right
 /// after `//` (or userinfo `@`), and followed by end, `/`, `:`, `?` or `#`. A
 /// host that merely contains or extends it (`api-dev.example.com` vs
-/// `tokamak.sh`, `tokamak.sh.evil.example`) does not match.
+/// `dev.example.com`, `dev.example.com.evil.example`) does not match.
 fn host_matches(url: &str, host: &str) -> bool {
     let mut search = 0;
     while let Some(pos) = url[search..].find(host) {
@@ -194,11 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn prod_is_the_historical_contract() {
+    fn prod_is_the_plain_local_stack_command() {
         assert_eq!(Band::Prod.cli_name(), "tokamak");
         assert_eq!(Band::Prod.config_dir_name(), ".tokamak");
-        assert_eq!(Band::Prod.api_url(), "https://api.tokamak.sh");
-        assert_eq!(Band::Prod.web_url(), "https://tokamak.sh");
+        assert_eq!(Band::Prod.api_url(), "http://localhost:8080");
+        assert_eq!(Band::Prod.web_url(), "http://localhost:3001");
     }
 
     #[test]
@@ -238,11 +239,8 @@ mod tests {
 
     #[test]
     fn urls_map_back_to_their_band() {
-        assert_eq!(Band::for_url("https://api.tokamak.sh"), Some(Band::Prod));
-        assert_eq!(
-            Band::for_url("https://tokamak.sh/cli/manifest.json"),
-            Some(Band::Prod)
-        );
+        // The prod band has no placeholder host: it is the fallback.
+        assert_eq!(Band::for_url("https://gateway.example.com"), None);
         assert_eq!(
             Band::for_url("https://api-dev.example.com/v1"),
             Some(Band::Dev)
@@ -253,7 +251,8 @@ mod tests {
             Some(Band::Stag)
         );
         assert_eq!(Band::for_url("https://stag.example.com"), Some(Band::Stag));
-        assert_eq!(Band::for_url("https://tokamak.sh.evil.example"), None);
+        assert_eq!(Band::for_url("https://dev.example.com.evil.example"), None);
+        assert_eq!(Band::for_url("https://notapi-dev.example.com"), None);
         assert_eq!(Band::for_url("http://localhost:8080"), None);
     }
 }

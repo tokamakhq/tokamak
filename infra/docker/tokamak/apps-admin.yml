@@ -7,7 +7,7 @@ services:
         # Relative by design. nginx proxies /v1/ and /auth/ to the gateway from
         # this same origin, which is what lets the console's CSP keep
         # connect-src 'self' and lets the gateway skip a CORS allowance for
-        # admin.tokamak.sh. An absolute cross-origin URL here is blocked by the
+        # the admin origin. An absolute cross-origin URL here is blocked by the
         # console's own CSP — verified in a browser.
         TOKAMAK_API_BASE_URL: ${ADMIN_API_PUBLIC_URL:-/}
     restart: unless-stopped

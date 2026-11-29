@@ -4,31 +4,37 @@
     Tokamak CLI Installer for Windows
 
 .DESCRIPTION
-    Downloads the compiled Tokamak CLI binary and runs initial authentication.
+    Downloads the compiled Tokamak CLI binary, verifies its SHA-256 against the
+    release manifest, installs it, and runs initial authentication.
 
-.PARAMETER Url
-    Override the base Tokamak URL (e.g., http://localhost:3001)
+    The binary comes from the "release source": a URL that serves manifest.json
+    and the tokamak-windows-x64.exe binary. In order: -ReleasesUrl, the
+    TOKAMAK_RELEASES_URL environment variable (also read by `tokamak update`),
+    then the latest GitHub Release of tokamakhq/tokamak.
+
+.PARAMETER ReleasesUrl
+    Override the release source (a mirror or an internal server)
 
 .PARAMETER ApiUrl
-    Override the API URL directly (e.g., http://localhost:8080)
+    API to sign in to (e.g., http://localhost:8080); the default is the CLI's
+    built-in local stack
 
 .EXAMPLE
-    # The served script defaults to its deployment (prod/dev/stag).
-    iwr -useb https://tokamak.sh/install.ps1 | iex
+    iwr -useb https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.ps1 | iex
 
 .EXAMPLE
-    # Custom URL via environment variable
-    $env:TOKAMAK_BASE_URL="http://localhost:3001"; iwr -useb https://tokamak.sh/install.ps1 | iex
+    # A mirror, via environment variable
+    $env:TOKAMAK_RELEASES_URL="https://mirror.example.com/tokamak"; iwr -useb https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.ps1 | iex
 
 .EXAMPLE
     # Local script with parameters
-    .\install.ps1 -Url "http://localhost:3001"
+    .\install.ps1 -ReleasesUrl "http://localhost:3001/cli" -ApiUrl "http://localhost:8080"
 #>
 
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
-    [string]$Url,
+    [string]$ReleasesUrl,
 
     [Parameter(Mandatory = $false)]
     [string]$ApiUrl
@@ -47,16 +53,16 @@ function Write-Info    { param([string]$Message); Write-Host "[i] $Message" -For
 function Write-Success { param([string]$Message); Write-Host "[+] $Message" -ForegroundColor Green }
 function Write-Warn    { param([string]$Message); Write-Host "[!] $Message" -ForegroundColor Yellow }
 function Write-ErrorMsg { param([string]$Message); Write-Host "[-] $Message" -ForegroundColor Red }
-# Download details (URLs, parts, hashes) are for debugging, not for a first
+# Download details (URLs, hashes) are for debugging, not for a first
 # install: shown only with TOKAMAK_DEBUG set.
 function Write-Detail  { param([string]$Message); if ($env:TOKAMAK_DEBUG) { Write-Host "    $Message" -ForegroundColor DarkGray } }
 
-function Get-BaseUrl {
-    if ($Url) { return $Url.TrimEnd('/') }
-    if ($env:TOKAMAK_BASE_URL) { return $env:TOKAMAK_BASE_URL.TrimEnd('/') }
+function Get-ReleasesUrl {
+    if ($ReleasesUrl) { return $ReleasesUrl.TrimEnd('/') }
+    if ($env:TOKAMAK_RELEASES_URL) { return $env:TOKAMAK_RELEASES_URL.TrimEnd('/') }
     # Rewritten for the deployment by the web build. iex cannot recover the
     # URL that Invoke-WebRequest fetched before piping this script into it.
-    return "https://tokamak.sh" # TOKAMAK_INSTALLER_DEFAULT_URL
+    return "https://github.com/tokamakhq/tokamak/releases/latest/download" # TOKAMAK_INSTALLER_DEFAULT_URL
 }
 
 # Exclusive lock shared with the CLI's self-update (fs2 LockFileEx on the
@@ -312,30 +318,22 @@ function Remove-UnusedReleases {
 function Main {
     Write-Banner
 
-    $baseUrl = Get-BaseUrl
-    # API hosts map to the web host that serves the CLI (mirrors install.sh).
-    switch -Wildcard ($baseUrl) {
-        "*api.tokamak.sh*"      { $baseUrl = "https://tokamak.sh" }
-        "*api-dev.example.com*"  { $baseUrl = "https://dev.example.com" }
-        "*api-stag.example.com*" { $baseUrl = "https://stag.example.com" }
-        "*localhost:8080*"      { $baseUrl = "http://localhost:3001" }
-    }
-    Write-Detail "Base URL: $baseUrl"
+    $releasesUrl = Get-ReleasesUrl
+    Write-Detail "Release source: $releasesUrl"
 
-    # Deployment band, from the host: dev/stag install as tokamak-dev.exe /
-    # tokamak-stag.exe under their own %USERPROFILE%\.tokamak-<band>\bin, from
-    # tokamak-<band>-windows-x64.exe assets; prod keeps the historical names.
-    # See tokamak-cli/src/band.rs.
+    # Binary name: plain tokamak.exe, or a band's own binary (tokamak-dev.exe /
+    # tokamak-stag.exe under %USERPROFILE%\.tokamak-<band>\bin) when the
+    # release source publishes one. See tokamak-cli/src/band.rs.
     $cliName = "tokamak"
     $configDirName = ".tokamak"
-    if ($baseUrl -like "*dev.example.com*") { $cliName = "tokamak-dev"; $configDirName = ".tokamak-dev" }
-    elseif ($baseUrl -like "*stag.example.com*") { $cliName = "tokamak-stag"; $configDirName = ".tokamak-stag" }
-    $label = switch ($cliName) { "tokamak-dev" { " (development)" } "tokamak-stag" { " (staging)" } default { "" } }
-    # A non-standard host (localhost, a preview) is worth naming; the usual ones are not.
-    if ($baseUrl -notmatch '^https://(dev\.|stag\.)?(tokamak\.sh|example\.com)/?$') { $label = "$label from $baseUrl" }
+    $label = ""
+    switch -Regex ($env:TOKAMAK_BAND) {
+        '^(dev|development)$' { $cliName = "tokamak-dev"; $configDirName = ".tokamak-dev"; $label = " (development)" }
+        '^(stag|staging|stg)$' { $cliName = "tokamak-stag"; $configDirName = ".tokamak-stag"; $label = " (staging)" }
+    }
 
     $binaryName = "$cliName-windows-x64.exe"
-    $manifestUrl = "$baseUrl/cli/manifest.json"
+    $manifestUrl = "$releasesUrl/manifest.json"
 
     Write-Info "Installing Tokamak$label..."
 
@@ -344,21 +342,17 @@ function Main {
         $manifest = Invoke-RestMethod -Uri $manifestUrl -UseBasicParsing
     }
     catch {
-        Write-ErrorMsg "Failed to download CLI manifest from $manifestUrl : $_"
+        Write-ErrorMsg "Failed to download the release manifest from $manifestUrl : $_"
         return
     }
 
-    $chunkCount = $manifest.$binaryName
-    if (-not $chunkCount -or $chunkCount -eq 0) {
+    # Checksum the manifest publishes as `sha256_<binary>`. A manifest entry
+    # always carries one, so its absence means no such binary is published.
+    $expectedHash = $manifest."sha256_$binaryName"
+    if (-not $expectedHash) {
         Write-ErrorMsg "No CLI binary available for Windows at $manifestUrl"
         return
     }
-
-    # Checksum the manifest publishes as `sha256_<binary>`; absent on manifests
-    # from before checksums were published.
-    $expectedHash = $manifest."sha256_$binaryName"
-
-    Write-Detail "Downloading $chunkCount part(s)"
 
     # Layout (see tokamak-cli/src/commands/update/windows_layout.rs): every
     # release in its own versions\<release> directory, and bin - the PATH
@@ -383,21 +377,12 @@ function Main {
         $stagingDir = Join-Path $versionsDir ".staging-$PID-$stamp"
         New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
         $tmpPath = Join-Path $stagingDir $exeName
-        # Download and concatenate chunks
+        $binaryUrl = "$releasesUrl/$binaryName"
         try {
-            $stream = [System.IO.File]::Create($tmpPath)
-            for ($i = 0; $i -lt $chunkCount; $i++) {
-                $partName = "{0}.part-{1:D2}" -f $binaryName, $i
-                $partUrl = "$baseUrl/cli/$partName"
-
-                Write-Detail "Part $($i + 1)/$chunkCount : $partName"
-                $partData = (Invoke-WebRequest -Uri $partUrl -UseBasicParsing).Content
-                $stream.Write($partData, 0, $partData.Length)
-            }
-            $stream.Close()
+            Write-Detail "Downloading $binaryUrl"
+            Invoke-WebRequest -Uri $binaryUrl -UseBasicParsing -OutFile $tmpPath
         }
         catch {
-            if ($stream) { $stream.Close() }
             Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
             Write-ErrorMsg "Failed to download CLI binary: $_"
             return
@@ -406,27 +391,18 @@ function Main {
         # Verify before installing. This is the one moment the user is piping a
         # remote script into their shell, so a tampered or truncated download must
         # never be moved into place and run.
-        if ($expectedHash) {
-            $actualHash = (Get-FileHash -Path $tmpPath -Algorithm SHA256).Hash
-            # PowerShell's -ne on strings is case-insensitive, which is what we
-            # want: Get-FileHash returns upper-case, the manifest lower-case.
-            if ($actualHash -ne $expectedHash) {
-                Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
-                Write-ErrorMsg "Downloaded binary failed checksum verification."
-                Write-Host "  expected sha256 $expectedHash"
-                Write-Host "  got      sha256 $actualHash"
-                return
-            }
-            Write-Detail "sha256 $actualHash"
-            Write-Success "Downloaded and verified"
+        $actualHash = (Get-FileHash -Path $tmpPath -Algorithm SHA256).Hash
+        # PowerShell's -ne on strings is case-insensitive, which is what we
+        # want: Get-FileHash returns upper-case, the manifest lower-case.
+        if ($actualHash -ne $expectedHash) {
+            Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+            Write-ErrorMsg "Downloaded binary failed checksum verification."
+            Write-Host "  expected sha256 $expectedHash"
+            Write-Host "  got      sha256 $actualHash"
+            return
         }
-        else {
-            # Pre-checksum manifests have no entry, so refusing here would strand
-            # every client that meets one. Warn rather than log quietly: someone
-            # who can serve the manifest can also just drop the key to switch
-            # verification off, and that should not pass unremarked.
-            Write-Warn "Manifest publishes no checksum for $binaryName - installing unverified."
-        }
+        Write-Detail "sha256 $actualHash"
+        Write-Success "Downloaded and verified"
 
         # A release directory that already exists may be the running version
         # (a reinstall); never touch it, use a fresh name.
@@ -477,41 +453,22 @@ function Main {
 
     Write-Host ""
 
+    if ($env:TOKAMAK_SKIP_AUTH -eq "1") {
+        Write-Host "Installed. Run '$cliName auth' to sign in." -ForegroundColor Green
+        Write-Host ""
+        return
+    }
+
     # Run auth flow via the installed binary
     Write-Info "Signing in..."
     Write-Host ""
 
-    # Scope TOKAMAK_BASE_URL to the auth child process only, then put the
-    # session back exactly as we found it. This script is run via `iex`, so a
-    # bare assignment persists for the rest of the caller's PowerShell session
-    # and every later `tokamak` command. That matters because the value here is
-    # the *web* host (https://tokamak.sh) needed to fetch the manifest, while
-    # loadTokamakConfig() stamps TOKAMAK_BASE_URL over api_endpoint, so the
-    # next command that writes the config persists the web host and API calls
-    # start hitting the site instead of https://api.tokamak.sh. install.sh
-    # avoids this with a per-command `VAR=value cmd` prefix; PowerShell has no
-    # equivalent, so restore it in a finally block.
-    $baseUrlWasSet = Test-Path Env:\TOKAMAK_BASE_URL
-    $previousBaseUrl = if ($baseUrlWasSet) { $env:TOKAMAK_BASE_URL } else { $null }
-
-    $env:TOKAMAK_BASE_URL = $baseUrl
     $authArgs = @("auth")
     if ($ApiUrl) {
         $authArgs += "--api-url"
         $authArgs += $ApiUrl
     }
-
-    try {
-        & $installPath @authArgs
-    }
-    finally {
-        if ($baseUrlWasSet) {
-            $env:TOKAMAK_BASE_URL = $previousBaseUrl
-        }
-        else {
-            Remove-Item Env:\TOKAMAK_BASE_URL -ErrorAction SilentlyContinue
-        }
-    }
+    & $installPath @authArgs
 
     Write-Host ""
     Write-Host "Setup complete!" -ForegroundColor Green

@@ -1416,7 +1416,7 @@ mod tests {
     fn make_config() -> TokamakConfig {
         TokamakConfig {
             config_version: Some(3),
-            api_endpoint: "https://api.tokamak.sh".to_string(),
+            api_endpoint: "https://gateway.example.com".to_string(),
             api_key: "tok_test_key".to_string(),
             default_model: "minimaxai/minimax-m2.1".to_string(),
             opus_model: Some("minimaxai/minimax-m2.1".to_string()),
@@ -2355,7 +2355,7 @@ mod tests {
         assert_eq!(plan.env["CLAUDE_CODE_ENABLE_TELEMETRY"], "1");
         assert_eq!(
             plan.env["OTEL_EXPORTER_OTLP_ENDPOINT"],
-            "https://api.tokamak.sh/v1/telemetry/users/23"
+            "https://gateway.example.com/v1/telemetry/users/23"
         );
         assert_eq!(
             plan.env["OTEL_EXPORTER_OTLP_HEADERS"],
@@ -2403,7 +2403,10 @@ mod tests {
         config.user_id = Some("23".to_string());
         let plan = build_claude_env_plan(ClaudeMode::Tokamak, Some(&config));
 
-        assert_eq!(plan.env["ANTHROPIC_BASE_URL"], "https://api.tokamak.sh");
+        assert_eq!(
+            plan.env["ANTHROPIC_BASE_URL"],
+            "https://gateway.example.com"
+        );
         assert!(!plan.env.contains_key("CLAUDE_CODE_OAUTH_TOKEN"));
         assert!(!plan.env.contains_key("CLAUDE_CREDENTIALS_JSON_B64"));
         for key in NATIVE_CLAUDE_AUTH_ENV_KEYS {
@@ -2537,7 +2540,9 @@ mod tests {
         // The self-hosted model is pinned, so it is exported (not unset).
         assert!(!lines.contains(&"unset ANTHROPIC_MODEL".to_string()));
         assert!(!lines.contains(&"unset CLAUDE_CODE_SUBAGENT_MODEL".to_string()));
-        assert!(lines.contains(&"export ANTHROPIC_BASE_URL='https://api.tokamak.sh'".to_string()));
+        assert!(
+            lines.contains(&"export ANTHROPIC_BASE_URL='https://gateway.example.com'".to_string())
+        );
         assert!(lines.contains(&"export ANTHROPIC_MODEL='minimaxai/minimax-m2.1'".to_string()));
         assert!(lines
             .contains(&"export CLAUDE_CODE_SUBAGENT_MODEL='minimaxai/minimax-m2.1'".to_string()));
@@ -2558,7 +2563,9 @@ mod tests {
             "(jq -r '.api_key' cfg)",
         );
         assert_eq!(lines[0], "set -e CLAUDE_CODE_OAUTH_TOKEN");
-        assert!(lines.contains(&"set -gx ANTHROPIC_BASE_URL 'https://api.tokamak.sh'".to_string()));
+        assert!(
+            lines.contains(&"set -gx ANTHROPIC_BASE_URL 'https://gateway.example.com'".to_string())
+        );
         assert!(lines.contains(&"set -gx ANTHROPIC_AUTH_TOKEN (jq -r '.api_key' cfg)".to_string()));
     }
 

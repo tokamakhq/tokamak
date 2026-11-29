@@ -643,11 +643,12 @@ mod tests {
     #[test]
     fn builds_the_approve_url_with_an_optional_loopback_wake() {
         assert_eq!(
-            build_authorize_url("https://tokamak.sh", "ABCD-2345", None),
-            "https://tokamak.sh/cli/authorize?code=ABCD-2345"
+            build_authorize_url("https://app.example.com", "ABCD-2345", None),
+            "https://app.example.com/cli/authorize?code=ABCD-2345"
         );
-        let with_wake = build_authorize_url("https://tokamak.sh", "ABCD-2345", Some((5000, "st")));
-        assert!(with_wake.starts_with("https://tokamak.sh/cli/authorize?code=ABCD-2345"));
+        let with_wake =
+            build_authorize_url("https://app.example.com", "ABCD-2345", Some((5000, "st")));
+        assert!(with_wake.starts_with("https://app.example.com/cli/authorize?code=ABCD-2345"));
         assert!(with_wake.contains("redirect=http%3A%2F%2F127.0.0.1%3A5000%2Fdone"));
         assert!(with_wake.contains("state=st"));
     }

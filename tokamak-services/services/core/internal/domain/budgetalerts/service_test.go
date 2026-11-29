@@ -77,7 +77,7 @@ func pending() Pending {
 func TestDispatchSendsRecordsAndRetriesOnlyFailures(t *testing.T) {
 	repo := &fakeRepo{pending: []Pending{pending()}, recipients: []Recipient{{Email: "owner@corp.test"}, {Email: "bounce@corp.test"}}, completed: map[int64]string{}, retried: map[int64]int{}}
 	mailer := &fakeMailer{fail: map[string]bool{"bounce@corp.test": true}}
-	svc := NewService(repo, mailer, "https://app.tokamak.sh/", zerolog.Nop())
+	svc := NewService(repo, mailer, "https://app.example.com/", zerolog.Nop())
 	n, err := svc.DispatchOnce(context.Background())
 	if err != nil || n != 1 {
 		t.Fatalf("dispatch %d %v", n, err)
@@ -105,7 +105,7 @@ func TestDispatchWithoutEmailRecordsSkipped(t *testing.T) {
 }
 
 func TestRenderNamesTheBudgetAmountsAndRelease(t *testing.T) {
-	msg := Render(pending(), "https://app.tokamak.sh")
+	msg := Render(pending(), "https://app.example.com")
 	if msg.Subject != `[Tokamak] Budget "Opus research" reached 80%` {
 		t.Fatalf("subject %q", msg.Subject)
 	}
@@ -115,7 +115,7 @@ func TestRenderNamesTheBudgetAmountsAndRelease(t *testing.T) {
 		"Period: rolling 7 days (Asia/Ho_Chi_Minh)",
 		"released at Tue 29 Sep 2026 00:00 +07",
 		"At 100% requests this budget covers are refused",
-		"https://app.tokamak.sh/admin/organization/limits?policy=9",
+		"https://app.example.com/admin/organization/limits?policy=9",
 	} {
 		if !strings.Contains(msg.Body, want) {
 			t.Fatalf("body lacks %q:\n%s", want, msg.Body)

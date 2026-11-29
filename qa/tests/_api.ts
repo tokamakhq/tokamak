@@ -24,8 +24,8 @@ function credential(name: string): string | null {
 /**
  * The gateway origin: E2E_API_URL, or derived from the web origin the same
  * way the Playwright fixtures do (fixtures.ts deriveApiOrigin): the local
- * compose stack publishes the gateway on 8080, `tokamak.sh` is fronted by
- * `api.tokamak.sh`, and `<env>.tokamak.sh` by `api-<env>.tokamak.sh`.
+ * compose stack publishes the gateway on 8080 and `<env>.example.com` is
+ * fronted by `api-<env>.example.com`; anything else needs E2E_API_URL.
  */
 export function apiUrl(): string {
   const explicit = process.env.E2E_API_URL?.trim();
@@ -34,9 +34,8 @@ export function apiUrl(): string {
   const u = new URL(web);
   const local = u.hostname === 'localhost' || u.hostname.endsWith('.localhost') || u.hostname.startsWith('127.') || u.hostname === '[::1]';
   if (local) return `${u.protocol}//localhost:8080`;
-  if (u.hostname === 'tokamak.sh') return `${u.protocol}//api.tokamak.sh`;
-  const m = /^([a-z0-9-]+)\.(tokamak\.sh|example\.com)$/.exec(u.hostname);
-  if (m) return `${u.protocol}//api-${m[1]}.${m[2]}`;
+  const m = /^([a-z0-9-]+)\.example\.com$/.exec(u.hostname);
+  if (m) return `${u.protocol}//api-${m[1]}.example.com`;
   throw new Error(`cannot derive the gateway origin from ${web}; set E2E_API_URL`);
 }
 

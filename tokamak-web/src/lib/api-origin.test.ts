@@ -16,9 +16,9 @@ describe("apiOrigin", () => {
     expect(origin).toBe("http://localhost/");
   });
 
-  it("never yields the production origin on a non-production page", () => {
-    // The page under test is not api.tokamak.sh, so neither may the answer be.
-    expect(apiOrigin()).not.toContain("api.tokamak.sh");
+  it("never yields a foreign origin on a local page", () => {
+    // The page under test is not api.example.com, so neither may the answer be.
+    expect(apiOrigin()).not.toContain("api.example.com");
   });
 });
 

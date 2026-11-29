@@ -174,9 +174,9 @@ import urllib.request
 from decimal import Decimal, ROUND_HALF_UP
 
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
-DEFAULT_API_BASE = "https://admin.tokamak.sh"
+DEFAULT_API_BASE = "http://localhost:3003"
 
-# admin.tokamak.sh sits behind Cloudflare, which bans the default
+# An admin host behind Cloudflare may ban the default
 # "Python-urllib/3.x" agent outright (error 1010, browser_signature_banned) before
 # the request ever reaches core. The token is fine; the agent string is not. Send
 # a normal browser agent so the admin API is reachable at all.

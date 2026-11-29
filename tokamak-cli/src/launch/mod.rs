@@ -1385,7 +1385,7 @@ pub fn run(raw_args: &[String]) -> ! {
         prefetch_launch_reads(tool.as_deref(), routes_to_claude, &launch_opts, config);
     }
     timing::phase("self-update check", || {
-        maybe_auto_update_before_launch(&full_args, loaded_config.as_ref().ok())
+        maybe_auto_update_before_launch(&full_args)
     });
 
     // Pre-launch API-key health check (skipped for native Claude auth, which
@@ -2178,7 +2178,7 @@ mod tests {
 
     fn base_config() -> TokamakConfig {
         TokamakConfig {
-            api_endpoint: "https://api.tokamak.sh".to_string(),
+            api_endpoint: "https://gateway.example.com".to_string(),
             api_key: "tok_test_key".to_string(),
             default_model: "minimaxai/minimax-m2.7".to_string(),
             email: "user@example.com".to_string(),
@@ -2315,7 +2315,7 @@ mod tests {
                     plan.env = IndexMap::from([
                         (
                             "ANTHROPIC_BASE_URL".to_string(),
-                            "https://api.tokamak.sh".to_string(),
+                            "https://gateway.example.com".to_string(),
                         ),
                         ("API_TIMEOUT_MS".to_string(), "3000000".to_string()),
                         (

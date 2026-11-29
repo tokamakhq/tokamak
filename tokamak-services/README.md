@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" /></a>
-  <a href="https://tokamak.sh/docs"><img src="https://img.shields.io/badge/docs-tokamak.sh-8B5CF6" /></a>
+  <a href="../tokamak-docs/content/docs"><img src="https://img.shields.io/badge/docs-in%20this%20repo-8B5CF6" /></a>
 </p>
 
 ---
@@ -99,7 +99,7 @@ curl -X POST http://localhost:8080/v1/chat/completions \
   -d '{"model":"YOUR_EXPOSED_MODEL_ID","messages":[{"role":"user","content":"Hello!"}],"max_tokens":256,"stream":true}'
 ```
 
-See [tokamak.sh/docs](https://tokamak.sh/docs) for the full setup guide and API reference.
+See [the documentation](../tokamak-docs/content/docs) for the full setup guide and API reference.
 
 ## Tech Stack
 

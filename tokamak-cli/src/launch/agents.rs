@@ -302,7 +302,7 @@ mod tests {
             r#"{"providers":{"other":{"baseUrl":"https://x/"}},"custom":true}"#,
         )
         .unwrap();
-        write_pi_models_json(dir.path(), "https://api.tokamak.sh/v1/", "some/model").unwrap();
+        write_pi_models_json(dir.path(), "https://gateway.example.com/v1/", "some/model").unwrap();
         let models: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.path().join("models.json")).unwrap())
                 .unwrap();
@@ -318,7 +318,12 @@ mod tests {
             .get("reasoning")
             .is_none());
 
-        write_pi_models_json(dir.path(), "https://api.tokamak.sh/v1/", "vendor/r1-model").unwrap();
+        write_pi_models_json(
+            dir.path(),
+            "https://gateway.example.com/v1/",
+            "vendor/r1-model",
+        )
+        .unwrap();
         let models: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.path().join("models.json")).unwrap())
                 .unwrap();
@@ -352,14 +357,14 @@ mod tests {
 
     #[test]
     fn opencode_config_uses_the_openai_compatible_provider() {
-        let config = build_opencode_config("https://api.tokamak.sh/", "some/model");
+        let config = build_opencode_config("https://gateway.example.com/", "some/model");
         assert_eq!(
             config["provider"]["tokamak"]["npm"],
             "@ai-sdk/openai-compatible"
         );
         assert_eq!(
             config["provider"]["tokamak"]["options"]["baseURL"],
-            "https://api.tokamak.sh/v1"
+            "https://gateway.example.com/v1"
         );
         assert_eq!(
             config["provider"]["tokamak"]["options"]["apiKey"],

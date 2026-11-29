@@ -31,8 +31,7 @@ Assert-Contains $updateSrc "-linux-x64" "update knows Linux x64 binary name"
 Start-Suite "Update -- Source: Download & Install Flow"
 
 Assert-Contains $updateSrc "manifest.json" "update fetches the CLI manifest"
-Assert-Contains $updateSrc ".part-" "update downloads chunked binary parts"
-Assert-Contains $updateSrc "download_cli_parts" "update concatenates published binary chunks"
+Assert-Contains $updateSrc "download_cli_binary_to_file" "update downloads the single published binary"
 Assert-Contains $updateSrc "write_all" "update writes binary to disk"
 Assert-Contains $updateSrc "fs::rename" "update uses atomic rename"
 
@@ -60,9 +59,9 @@ Start-Suite "Update -- Source: Temp File Safety"
 Assert-Contains $updateSrc ".tmp" "update writes to .tmp first"
 Assert-Contains $updateSrc "tmp_download_path" "update uses tmp_download_path for safe write"
 
-Start-Suite "Update -- Source: Web URL Resolution"
+Start-Suite "Update -- Source: Release Source"
 
-Assert-Contains $updateSrc "get_web_url" "update resolves web URL from config"
-Assert-Contains $updateSrc "band::current().web_url()" "update defaults to the band web origin (tokamak.sh for prod)"
+Assert-Contains $updateSrc "release::releases_url" "update reads the release source"
+Assert-Contains $updateSrc "release::asset_url" "update downloads the binary from the release source"
 
 Show-Summary

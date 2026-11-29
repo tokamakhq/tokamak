@@ -16,7 +16,7 @@ Use the exact model ID from [Models](/developers/api-reference/models). Support 
 ## Chat Completions
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/chat/completions \
+curl -sS https://gateway.example.com/v1/chat/completions \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -40,7 +40,7 @@ Some models require `max_completion_tokens` instead of `max_tokens`. Use the lim
 ## Responses
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/responses \
+curl -sS https://gateway.example.com/v1/responses \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -68,7 +68,7 @@ Responses over WebSocket are not served. A WebSocket upgrade on `GET /v1/respons
 ## Anthropic Messages
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/messages \
+curl -sS https://gateway.example.com/v1/messages \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -H "anthropic-version: 2023-06-01" \

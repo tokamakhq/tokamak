@@ -1,8 +1,8 @@
-// FROZEN CONTRACT: the self-update wire format. Old TS binaries in the field
-// download whatever these URLs serve and rename it over themselves, so binary
-// names (tokamak-linux-x64, …), `.part-NN` chunk naming, the flat
-// manifest.json shape, and the install dirs (~/.local/bin, ~/.tokamak/bin on
-// Windows) are frozen. On Windows `bin` is now a junction to the current
+// The self-update wire format: one binary per platform named
+// `tokamak-<os>-<arch>` (`.exe` on Windows) plus a flat `manifest.json`
+// (`version` and `sha256_<binary>` keys, see scripts/release/make-manifest.py),
+// both served from the release source (src/release.rs). The install dirs
+// (~/.local/bin, ~/.tokamak/bin on Windows) are fixed. On Windows `bin` is now a junction to the current
 // release under ~/.tokamak/versions (see update/windows_layout.rs), so the
 // path old binaries and PATH use still resolves. Port of commands/update.ts.
 
@@ -12,11 +12,10 @@ use std::process::Command;
 use serde_json::Value;
 
 use crate::band::Band;
-use crate::config::{config_dir, config_exists, load_tokamak_config};
+use crate::config::config_dir;
 use crate::http::http_get;
 use crate::platform::{home_dir, is_windows};
 use crate::ui::logger::{log_error, log_info, log_success, log_warning};
-use crate::urls::get_web_url;
 use crate::version::CLI_VERSION;
 
 mod windows_layout;
@@ -26,22 +25,20 @@ pub const LAUNCH_AUTO_UPDATE_COOLDOWN_MS: i64 = 6 * 60 * 60 * 1000;
 /// The manifest is a few hundred bytes; the pre-launch check reads it before
 /// every launch past the cooldown, so it must not hold the launch for long.
 const MANIFEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-/// One binary part. The shared agent's connect and per-read limits
+/// The binary download. The shared agent's connect and per-read limits
 /// (`http::CONNECT_TIMEOUT`, `http::IO_TIMEOUT`) catch a dead or stalled
-/// server; this caps a part that trickles in below them.
-const PART_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+/// server; this caps a download that trickles in below them.
+const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CliDownloadPlan {
     pub manifest_url: String,
     pub binary_name: String,
-    pub chunk_count: u32,
-    pub part_urls: Vec<String>,
+    pub binary_url: String,
     pub version: Option<String>,
-    /// Expected SHA-256 of the reassembled binary, when the manifest
-    /// publishes one (`sha256_<binary>` key — a prefixed top-level key so
-    /// legacy manifest consumers never see it).
-    pub sha256: Option<String>,
+    /// Expected SHA-256 of the binary: the manifest's `sha256_<binary>` key.
+    /// A manifest without one does not publish that binary.
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -450,36 +447,30 @@ pub fn tmp_download_path(binary_path: &Path) -> PathBuf {
     PathBuf::from(os_string)
 }
 
-pub fn parse_cli_manifest(manifest_text: &str, binary_name: &str) -> Result<u32, String> {
+/// The SHA-256 the manifest publishes for `binary_name` (key
+/// `sha256_<binary_name>`). A manifest is the only thing that says a binary
+/// exists, and it always carries the checksum with it, so an entry-less
+/// manifest is an error rather than an unverified install.
+pub fn parse_cli_manifest(manifest_text: &str, binary_name: &str) -> Result<String, String> {
     let lowered = manifest_text.to_lowercase();
     if lowered.contains("<!doctype") || lowered.contains("<html") {
         return Err("CLI manifest returned HTML instead of JSON".to_string());
     }
     let manifest: Value = serde_json::from_str(manifest_text)
         .map_err(|err| format!("CLI manifest is not valid JSON: {err}"))?;
-    let chunk_count = manifest
-        .get(binary_name)
-        .and_then(Value::as_u64)
-        .filter(|count| *count > 0)
-        .and_then(|count| u32::try_from(count).ok());
-    match chunk_count {
-        Some(count) => Ok(count),
-        None => Err(format!("No CLI chunks published for {binary_name}")),
-    }
-}
-
-pub fn build_part_urls(web_url: &str, binary_name: &str, chunk_count: u32) -> Vec<String> {
-    let base = web_url.trim_end_matches('/');
-    (0..chunk_count)
-        .map(|index| format!("{base}/cli/{binary_name}.part-{index:02}"))
-        .collect()
+    manifest
+        .get(format!("sha256_{binary_name}").as_str())
+        .and_then(Value::as_str)
+        .map(|hash| hash.trim().to_lowercase())
+        .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| format!("No CLI binary published for {binary_name}"))
 }
 
 pub fn fetch_cli_download_plan(
-    web_url: &str,
+    releases_url: &str,
     binary_name: &str,
 ) -> Result<CliDownloadPlan, String> {
-    let manifest_url = format!("{}/cli/manifest.json", web_url.trim_end_matches('/'));
+    let manifest_url = crate::release::manifest_url(releases_url);
     let response = http_get(&manifest_url, vec![], Some(MANIFEST_TIMEOUT))?;
     if !response.ok() {
         return Err(format!(
@@ -488,78 +479,58 @@ pub fn fetch_cli_download_plan(
         ));
     }
     let manifest_text = response.text();
-    let chunk_count = parse_cli_manifest(&manifest_text, binary_name)?;
+    let sha256 = parse_cli_manifest(&manifest_text, binary_name)?;
     let parsed: Value = serde_json::from_str(&manifest_text).unwrap_or(Value::Null);
     Ok(CliDownloadPlan {
         manifest_url,
         binary_name: binary_name.to_string(),
-        chunk_count,
-        part_urls: build_part_urls(web_url, binary_name, chunk_count),
+        binary_url: crate::release::asset_url(releases_url, binary_name),
         version: parsed
             .get("version")
             .and_then(Value::as_str)
             .map(str::to_string),
-        sha256: parsed
-            .get(format!("sha256_{binary_name}").as_str())
-            .and_then(Value::as_str)
-            .map(|hash| hash.trim().to_lowercase()),
+        sha256,
     })
 }
 
-/// Verify the reassembled download against the manifest's published SHA-256.
-/// Manifests without a checksum (older releases) are accepted unchanged.
-pub fn verify_downloaded_binary(path: &Path, expected_sha256: Option<&str>) -> Result<(), String> {
-    let Some(expected) = expected_sha256.filter(|hash| !hash.is_empty()) else {
-        // Manifests published before checksums existed carry no sha256_ entry,
-        // so refusing here would strand every client that meets one. But a
-        // silent skip is worse than the gap it papers over: an attacker who
-        // can serve the manifest can also just omit the key and turn
-        // verification off for everyone, with nothing on screen to notice. So
-        // install, and say plainly that this download was not verified.
-        log_warning(&format!(
-            "The manifest publishes no checksum for this binary — installing {} unverified.",
-            path.display()
-        ));
-        return Ok(());
-    };
+/// Verify the download against the manifest's published SHA-256, removing it
+/// on a mismatch.
+pub fn verify_downloaded_binary(path: &Path, expected_sha256: &str) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
     let actual: String = Sha256::digest(&bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    if actual != expected {
+    if actual != expected_sha256.trim().to_lowercase() {
         let _ = std::fs::remove_file(path);
         return Err(format!(
-            "Downloaded binary failed checksum verification (expected sha256 {expected}, got {actual})"
+            "Downloaded binary failed checksum verification (expected sha256 {expected_sha256}, got {actual})"
         ));
     }
     Ok(())
 }
 
-pub fn download_cli_parts_to_file(part_urls: &[String], output_path: &Path) -> Result<(), String> {
+pub fn download_cli_binary_to_file(binary_url: &str, output_path: &Path) -> Result<(), String> {
     use std::io::Write;
     if let Some(dir) = output_path.parent() {
         std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
     }
     let download = || -> Result<(), String> {
-        let mut file = std::fs::File::create(output_path).map_err(|err| err.to_string())?;
-        // Write one part at a time — avoids accumulating all parts in RAM.
-        for part_url in part_urls {
-            let response = http_get(part_url, vec![], Some(PART_TIMEOUT))?;
-            if !response.ok() {
-                return Err(format!(
-                    "Failed to download {part_url}: HTTP {}",
-                    response.status
-                ));
-            }
-            file.write_all(&response.body)
-                .map_err(|err| err.to_string())?;
+        let response = http_get(binary_url, vec![], Some(DOWNLOAD_TIMEOUT))?;
+        if !response.ok() {
+            return Err(format!(
+                "Failed to download {binary_url}: HTTP {}",
+                response.status
+            ));
         }
-        // flush() on a File is a no-op: without sync_all the reassembled
-        // binary is still only in page cache when it is renamed over the
-        // running executable, so a crash in between can leave a truncated
-        // tokamak that the updater itself can no longer repair.
+        let mut file = std::fs::File::create(output_path).map_err(|err| err.to_string())?;
+        file.write_all(&response.body)
+            .map_err(|err| err.to_string())?;
+        // flush() on a File is a no-op: without sync_all the binary is still
+        // only in page cache when it is renamed over the running executable,
+        // so a crash in between can leave a truncated tokamak that the
+        // updater itself can no longer repair.
         file.sync_all().map_err(|err| err.to_string())
     };
     if let Err(err) = download() {
@@ -600,17 +571,9 @@ pub enum AutoUpdateOutcome {
 /// binary is installed and re-executed (never returns in that case); on
 /// Windows the relaunch goes through the retargeted `bin` junction.
 ///
-/// `config` is the launch's already-loaded config (`load_tokamak_config`), so
-/// the check does not read the file again; only its endpoint is used. That
-/// includes a `TOKAMAK_API_KEY` + `TOKAMAK_BASE_URL` login, which has no file:
-/// a self-hosted gateway on localhost must not send the check to tokamak.sh.
-pub fn maybe_auto_update_before_launch(
-    command_args: &[String],
-    config: Option<&crate::config::TokamakConfig>,
-) -> AutoUpdateOutcome {
-    auto_update_before_launch(command_args, true, || {
-        config.map(|config| config.api_endpoint.clone())
-    })
+/// The check reads the release source (`crate::release`), never the gateway.
+pub fn maybe_auto_update_before_launch(command_args: &[String]) -> AutoUpdateOutcome {
+    auto_update_before_launch(command_args, true)
 }
 
 /// The same update, past the cooldown: for a launch this binary cannot serve
@@ -618,22 +581,10 @@ pub fn maybe_auto_update_before_launch(
 /// only refuse it. Still a no-op when no newer version is published, and the
 /// relaunched child skips it like any other (`TOKAMAK_SKIP_AUTO_UPDATE`).
 pub fn auto_update_for_unknown_launch(command_args: &[String]) -> AutoUpdateOutcome {
-    auto_update_before_launch(command_args, false, || {
-        if config_exists() {
-            load_tokamak_config().ok().map(|config| config.api_endpoint)
-        } else {
-            None
-        }
-    })
+    auto_update_before_launch(command_args, false)
 }
 
-/// `saved_endpoint` names the configured API endpoint the web URL derives
-/// from; it is asked only once the cooldown has passed.
-fn auto_update_before_launch(
-    command_args: &[String],
-    respect_cooldown: bool,
-    saved_endpoint: impl FnOnce() -> Option<String>,
-) -> AutoUpdateOutcome {
+fn auto_update_before_launch(command_args: &[String], respect_cooldown: bool) -> AutoUpdateOutcome {
     if should_skip_auto_update_from_env(&real_env) {
         return AutoUpdateOutcome::Skipped;
     }
@@ -651,9 +602,7 @@ fn auto_update_before_launch(
         return AutoUpdateOutcome::Skipped;
     }
 
-    let web_url = saved_endpoint()
-        .map(|endpoint| get_web_url(&endpoint))
-        .unwrap_or_else(|| crate::band::current().web_url().to_string());
+    let releases_url = crate::release::releases_url();
 
     let windows = is_windows();
     let now_iso = now.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
@@ -664,7 +613,7 @@ fn auto_update_before_launch(
     }
 
     let attempt = || -> Result<AttemptOutcome, String> {
-        let plan = fetch_cli_download_plan(&web_url, &host_update_binary_name())?;
+        let plan = fetch_cli_download_plan(&releases_url, &host_update_binary_name())?;
         let current_version =
             normalize_version(Some(CLI_VERSION)).unwrap_or_else(|| CLI_VERSION.to_string());
         let latest_version = normalize_version(plan.version.as_deref());
@@ -692,8 +641,8 @@ fn auto_update_before_launch(
         let install_dir = host_update_install_dir();
         let binary_path = host_installed_binary_path();
         let tmp_path = download_path_for(windows, &install_dir, &binary_path);
-        download_cli_parts_to_file(&plan.part_urls, &tmp_path)?;
-        verify_downloaded_binary(&tmp_path, plan.sha256.as_deref())?;
+        download_cli_binary_to_file(&plan.binary_url, &tmp_path)?;
+        verify_downloaded_binary(&tmp_path, &plan.sha256)?;
         let relaunch_path = install_downloaded_binary(
             windows,
             &install_dir,
@@ -742,17 +691,11 @@ fn auto_update_before_launch(
 /// what the manifest currently serves is the point: repairing a corrupted
 /// install, or deliberately stepping back to a rolled-back release.
 pub fn run_update(force: bool) {
-    let mut web_url = crate::band::current().web_url().to_string();
-    if config_exists() {
-        if let Ok(config) = load_tokamak_config() {
-            web_url = get_web_url(&config.api_endpoint);
-        }
-    }
-
+    let releases_url = crate::release::releases_url();
     let binary_name = host_update_binary_name();
     log_info("Checking for updates...");
 
-    let plan = match fetch_cli_download_plan(&web_url, &binary_name) {
+    let plan = match fetch_cli_download_plan(&releases_url, &binary_name) {
         Ok(plan) => plan,
         Err(err) => {
             log_error(&format!("Failed to check for updates: {err}"));
@@ -794,27 +737,15 @@ pub fn run_update(force: bool) {
     }
 
     log_info(&format!("Downloading update via {}...", plan.manifest_url));
-    log_info(&format!("Downloading {} part(s)...", plan.chunk_count));
+    log_info(&format!("Downloading {}...", plan.binary_url));
 
     let apply = || -> Result<PathBuf, String> {
-        for (index, part_url) in plan.part_urls.iter().enumerate() {
-            let part_name = part_url
-                .rsplit('/')
-                .next()
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("part-{index}"));
-            log_info(&format!(
-                "  Part {}/{}: {part_name}",
-                index + 1,
-                plan.chunk_count
-            ));
-        }
         let windows = is_windows();
         let install_dir = host_update_install_dir();
         let binary_path = host_installed_binary_path();
         let tmp_path = download_path_for(windows, &install_dir, &binary_path);
-        download_cli_parts_to_file(&plan.part_urls, &tmp_path)?;
-        verify_downloaded_binary(&tmp_path, plan.sha256.as_deref())?;
+        download_cli_binary_to_file(&plan.binary_url, &tmp_path)?;
+        verify_downloaded_binary(&tmp_path, &plan.sha256)?;
         install_downloaded_binary(
             windows,
             &install_dir,
@@ -963,14 +894,18 @@ mod tests {
     }
 
     #[test]
-    fn parses_the_manifest_chunk_count() {
+    fn parses_the_published_checksum() {
+        let good = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
         assert_eq!(
             parse_cli_manifest(
-                r#"{"version":"0.1.43","tokamak-windows-x64.exe":6}"#,
+                &format!(
+                    r#"{{"version":"0.1.43","sha256_tokamak-windows-x64.exe":"{}"}}"#,
+                    good.to_uppercase()
+                ),
                 "tokamak-windows-x64.exe"
             )
             .unwrap(),
-            6
+            good
         );
     }
 
@@ -984,7 +919,14 @@ mod tests {
     #[test]
     fn rejects_manifests_without_the_binary() {
         let err = parse_cli_manifest(r#"{"version":"1"}"#, "tokamak-linux-x64").unwrap_err();
-        assert!(err.contains("No CLI chunks published for tokamak-linux-x64"));
+        assert!(err.contains("No CLI binary published for tokamak-linux-x64"));
+        // A malformed checksum is no checksum.
+        let err = parse_cli_manifest(
+            r#"{"sha256_tokamak-linux-x64":"deadbeef"}"#,
+            "tokamak-linux-x64",
+        )
+        .unwrap_err();
+        assert!(err.contains("No CLI binary published"));
         assert!(parse_cli_manifest("{invalid", "x")
             .unwrap_err()
             .contains("not valid JSON"));
@@ -1056,36 +998,40 @@ mod tests {
     }
 
     #[test]
-    fn builds_part_urls_from_the_published_manifest() {
-        let server_body = r#"{"version":"0.1.43","tokamak-windows-x64.exe":3}"#.to_string();
+    fn builds_the_binary_url_from_the_published_manifest() {
+        let server_body = r#"{"version":"0.1.43","sha256_tokamak-windows-x64.exe":"b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"}"#.to_string();
         let server = serve(move |req| {
-            assert_eq!(req.path, "/cli/manifest.json");
+            assert_eq!(req.path, "/manifest.json");
             json(200, &server_body)
         });
         let plan = fetch_cli_download_plan(&server.url, "tokamak-windows-x64.exe").unwrap();
+        assert_eq!(plan.manifest_url, format!("{}/manifest.json", server.url));
         assert_eq!(
-            plan.manifest_url,
-            format!("{}/cli/manifest.json", server.url)
-        );
-        assert_eq!(plan.chunk_count, 3);
-        assert_eq!(
-            plan.part_urls,
-            vec![
-                format!("{}/cli/tokamak-windows-x64.exe.part-00", server.url),
-                format!("{}/cli/tokamak-windows-x64.exe.part-01", server.url),
-                format!("{}/cli/tokamak-windows-x64.exe.part-02", server.url),
-            ]
+            plan.binary_url,
+            format!("{}/tokamak-windows-x64.exe", server.url)
         );
         assert_eq!(plan.version.as_deref(), Some("0.1.43"));
+        assert_eq!(
+            plan.sha256,
+            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+        );
     }
 
     #[test]
-    fn legacy_manifest_and_parts_follow_redirects_to_a_separate_asset_origin() {
+    fn a_manifest_without_the_binary_is_not_a_plan() {
+        let server = serve(|_| json(200, r#"{"version":"2.6.0"}"#));
+        let err = fetch_cli_download_plan(&server.url, "tokamak-linux-x64").unwrap_err();
+        assert!(err.contains("No CLI binary published"));
+    }
+
+    #[test]
+    fn manifest_and_binaries_follow_redirects_to_a_separate_asset_origin() {
+        // GitHub Releases answers `latest/download/<name>` with a redirect to
+        // its asset CDN.
         let checksum = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
         for prefix in ["tokamak", "tokamak-stag"] {
             let binaries: Vec<String> = [
                 "linux-x64",
-                "linux-x64-baseline",
                 "linux-arm64",
                 "darwin-arm64",
                 "darwin-x64",
@@ -1096,84 +1042,75 @@ mod tests {
             let mut manifest =
                 serde_json::json!({"version": "1.2.3", "claude_code_version": "2.1.321"});
             for binary in &binaries {
-                manifest[binary] = serde_json::json!(1);
                 manifest[format!("sha256_{binary}")] = serde_json::json!(checksum);
             }
             let assets = serve(move |req| {
                 if req.path == "/manifest.json" {
                     json(200, manifest.to_string())
                 } else {
-                    assert!(req.path.ends_with(".part-00"));
                     json(200, "hello world")
                 }
             });
             let asset_origin = assets.url.clone();
             let website = serve(move |req| {
-                let flat_name = req.path.strip_prefix("/cli/").unwrap();
                 let mut response = json(302, "");
                 response
                     .headers
-                    .push(("Location".into(), format!("{asset_origin}/{flat_name}")));
+                    .push(("Location".into(), format!("{asset_origin}{}", req.path)));
                 response
             });
             for binary in binaries {
                 let plan = fetch_cli_download_plan(&website.url, &binary).unwrap();
                 assert_eq!(plan.version.as_deref(), Some("1.2.3"));
-                assert_eq!(
-                    plan.part_urls,
-                    vec![format!("{}/cli/{binary}.part-00", website.url)]
-                );
+                assert_eq!(plan.binary_url, format!("{}/{binary}", website.url));
                 let directory = tempfile::tempdir().unwrap();
                 let file = directory.path().join("download");
-                download_cli_parts_to_file(&plan.part_urls, &file).unwrap();
-                verify_downloaded_binary(&file, plan.sha256.as_deref()).unwrap();
+                download_cli_binary_to_file(&plan.binary_url, &file).unwrap();
+                verify_downloaded_binary(&file, &plan.sha256).unwrap();
                 assert_eq!(std::fs::read(&file).unwrap(), b"hello world");
             }
         }
     }
 
     #[test]
-    fn verifies_manifest_checksums_when_published() {
+    fn verifies_manifest_checksums() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tokamak-download");
         std::fs::write(&path, b"hello world").unwrap();
         // sha256("hello world")
         let good = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
-        assert!(verify_downloaded_binary(&path, None).is_ok());
-        assert!(verify_downloaded_binary(&path, Some("")).is_ok());
-        assert!(verify_downloaded_binary(&path, Some(good)).is_ok());
+        assert!(verify_downloaded_binary(&path, good).is_ok());
+        assert!(verify_downloaded_binary(&path, &good.to_uppercase()).is_ok());
         assert!(path.exists());
 
-        let err = verify_downloaded_binary(&path, Some("deadbeef")).unwrap_err();
+        let err = verify_downloaded_binary(&path, "deadbeef").unwrap_err();
         assert!(err.contains("checksum"));
         // A failed verification removes the poisoned download.
         assert!(!path.exists());
     }
 
     #[test]
-    fn download_plan_carries_the_published_sha256() {
-        let body =
-            r#"{"version":"2.6.0","tokamak-linux-x64":1,"sha256_tokamak-linux-x64":"ABCDEF01"}"#
-                .to_string();
+    fn download_plan_normalizes_the_published_sha256() {
+        let body = format!(
+            r#"{{"version":"2.6.0","sha256_tokamak-linux-x64":"{}"}}"#,
+            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9".to_uppercase()
+        );
         let server = serve(move |_| json(200, &body));
         let plan = fetch_cli_download_plan(&server.url, "tokamak-linux-x64").unwrap();
-        assert_eq!(plan.sha256.as_deref(), Some("abcdef01"));
-
-        let no_hash = r#"{"version":"2.6.0","tokamak-linux-x64":1}"#.to_string();
-        let server = serve(move |_| json(200, &no_hash));
-        let plan = fetch_cli_download_plan(&server.url, "tokamak-linux-x64").unwrap();
-        assert_eq!(plan.sha256, None);
+        assert_eq!(
+            plan.sha256,
+            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+        );
     }
 
     #[test]
-    fn streams_downloaded_chunks_to_the_output_file_in_order() {
+    fn downloads_the_binary_to_the_output_file() {
         let dir = tempfile::tempdir().unwrap();
         let output_path = dir.path().join("tokamak-test");
         let server = serve(|req| {
             let body = match req.path.as_str() {
-                "/cli/tokamak-linux-x64.part-00" => "hello ",
-                "/cli/tokamak-linux-x64.part-01" => "world",
+                "/tokamak-linux-x64" => "hello world",
                 _ => "",
             };
             crate::testutil::TestResponse {
@@ -1183,11 +1120,8 @@ mod tests {
                 content_type: "application/octet-stream",
             }
         });
-        let part_urls = vec![
-            format!("{}/cli/tokamak-linux-x64.part-00", server.url),
-            format!("{}/cli/tokamak-linux-x64.part-01", server.url),
-        ];
-        download_cli_parts_to_file(&part_urls, &output_path).unwrap();
+        download_cli_binary_to_file(&format!("{}/tokamak-linux-x64", server.url), &output_path)
+            .unwrap();
         assert_eq!(
             std::fs::read_to_string(&output_path).unwrap(),
             "hello world"
@@ -1199,8 +1133,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let output_path = dir.path().join("tokamak-test");
         let server = serve(|_| json(404, "{}"));
-        let part_urls = vec![format!("{}/cli/tokamak-linux-x64.part-00", server.url)];
-        let err = download_cli_parts_to_file(&part_urls, &output_path).unwrap_err();
+        let err =
+            download_cli_binary_to_file(&format!("{}/tokamak-linux-x64", server.url), &output_path)
+                .unwrap_err();
         assert!(err.contains("HTTP 404"));
         assert!(!output_path.exists());
     }

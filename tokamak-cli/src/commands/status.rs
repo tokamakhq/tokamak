@@ -13,7 +13,6 @@ use crate::http::{http_get, with_tokamak_client_headers};
 use crate::platform::home_dir;
 use crate::ui::panel;
 use crate::ui::style;
-use crate::urls::{get_web_url, resolve_urls};
 use crate::version::{CLI_BUILD_DATE, CLI_VERSION};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,10 +221,10 @@ pub fn fetch_tokamak_api_version(
     }
 }
 
-pub fn fetch_latest_cli_version(web_url: &str, timeout: Duration) -> TokamakCliVersionStatus {
+pub fn fetch_latest_cli_version(releases_url: &str, timeout: Duration) -> TokamakCliVersionStatus {
     use crate::commands::update::{compare_versions, normalize_version};
 
-    let source = format!("{}/cli/manifest.json", web_url.trim_end_matches('/'));
+    let source = crate::release::manifest_url(releases_url);
     let current_version =
         normalize_version(Some(CLI_VERSION)).unwrap_or_else(|| CLI_VERSION.to_string());
     let response = http_get(&source, vec![], Some(timeout));
@@ -282,13 +281,6 @@ pub fn fetch_latest_cli_version(web_url: &str, timeout: Duration) -> TokamakCliV
     }
 }
 
-pub fn resolve_status_cli_version_web_url(config: Option<&TokamakConfig>) -> String {
-    match config {
-        Some(config) => get_web_url(&config.api_endpoint),
-        None => resolve_urls(std::env::var("TOKAMAK_BASE_URL").ok().as_deref()).web_url,
-    }
-}
-
 pub fn run_status(timeout_ms: u64) {
     let timeout = Duration::from_millis(if timeout_ms > 0 { timeout_ms } else { 2_500 });
     let local_claude_auth = detect_claude_local_auth();
@@ -304,10 +296,7 @@ pub fn run_status(timeout_ms: u64) {
     } else {
         None
     };
-    let cli_version = fetch_latest_cli_version(
-        &resolve_status_cli_version_web_url(config.as_ref()),
-        timeout,
-    );
+    let cli_version = fetch_latest_cli_version(&crate::release::releases_url(), timeout);
 
     let build_timestamp = format_build_timestamp(CLI_BUILD_DATE);
 
@@ -593,7 +582,7 @@ mod tests {
     #[test]
     fn reports_upgrade_available_when_the_manifest_version_is_newer() {
         let server = serve(|req| {
-            assert_eq!(req.path, "/cli/manifest.json");
+            assert_eq!(req.path, "/manifest.json");
             json(200, r#"{"version":"99.0.0","tokamak-linux-x64":6}"#)
         });
         let result = fetch_latest_cli_version(&server.url, Duration::from_secs(2));
@@ -620,19 +609,5 @@ mod tests {
         let result = fetch_latest_cli_version(&server.url, Duration::from_secs(2));
         assert_eq!(result.latest_version.as_deref(), Some("99.0.0.102"));
         assert_eq!(result.update_available, Some(true));
-    }
-
-    #[test]
-    fn resolves_the_status_web_url_from_config_or_default() {
-        assert_eq!(
-            resolve_status_cli_version_web_url(Some(&make_config("http://localhost:8080"))),
-            "http://localhost:3001"
-        );
-        let _guard = crate::config::tests::isolated_home();
-        std::env::remove_var("TOKAMAK_BASE_URL");
-        assert_eq!(
-            resolve_status_cli_version_web_url(None),
-            "https://tokamak.sh"
-        );
     }
 }

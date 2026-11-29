@@ -8,14 +8,10 @@
 #   install         - Fetch cargo dependencies. Implicit dep of every build*.
 #   build           - Build for the host platform only into dist/.
 #   build-all       - Build every target the host toolchain can reach. The full
-#                     six-target release matrix (linux/darwin/windows ×
-#                     x64/arm64) is produced by CI (tokamak-cli-build.yml),
-#                     which runs native runners per OS.
+#                     five-platform release matrix (linux x64/arm64, macOS
+#                     x64/arm64, windows x64) is produced by CI
+#                     (.github/workflows/release.yml) on native runners.
 #   build-linux-x64 - Build the static linux-x64 binary into dist/ (musl).
-#                     Also duplicates it as tokamak-linux-x64-baseline: the
-#                     baseline variant was a Bun AVX2 artifact; rustc's default
-#                     x86-64 baseline runs everywhere, so both manifest entries
-#                     ship the same binary.
 #   build-windows   - Build windows-x64 .exe and also copy to dist/tokamak.exe.
 #   build-band      - Build the host binary for one deployment band into dist/:
 #                     `make build-band BAND=stag` -> dist/tokamak-stag(.exe).
@@ -92,7 +88,7 @@ build-bands:
 
 build-all: build
 	@echo "  build-all: built the host target ($(HOST_BINARY))."
-	@echo "  The full release matrix is built by CI (.github/workflows/tokamak-cli-build.yml)."
+	@echo "  The full release matrix is built by CI (.github/workflows/release.yml)."
 
 build-linux-x64: install
 	@echo "Building Tokamak CLI for linux-x64 ($(LINUX_TARGET))..."
@@ -100,8 +96,7 @@ build-linux-x64: install
 	@$(CARGO) build --release --target $(LINUX_TARGET)
 	@mkdir -p $(DIST_DIR)
 	@cp target/$(LINUX_TARGET)/release/tokamak $(DIST_DIR)/$(LINUX_BINARY)
-	@cp $(DIST_DIR)/$(LINUX_BINARY) $(DIST_DIR)/$(LINUX_BINARY)-baseline
-	@echo "  CLI binary: $(DIST_DIR)/$(LINUX_BINARY) (+ $(LINUX_BINARY)-baseline)"
+	@echo "  CLI binary: $(DIST_DIR)/$(LINUX_BINARY)"
 
 build-windows: install
 	@echo "Building Tokamak CLI for windows-x64..."
@@ -112,7 +107,7 @@ else
 	@command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 || { \
 	  echo "  x86_64-w64-mingw32-gcc not found — install mingw-w64 to cross-build"; \
 	  echo "  (Debian/Ubuntu: sudo apt-get install mingw-w64; macOS: brew install mingw-w64)."; \
-	  echo "  CI builds Windows natively on windows-latest (tokamak-cli-build.yml)."; \
+	  echo "  CI builds Windows natively on windows-latest (release.yml)."; \
 	  exit 1; }
 	@rustup target add x86_64-pc-windows-gnu >/dev/null 2>&1 || true
 	@$(CARGO) build --release --target x86_64-pc-windows-gnu

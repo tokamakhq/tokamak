@@ -79,7 +79,7 @@ Most FinOps tools accept a FOCUS CSV directly. For a quick check:
 
 ```bash
 curl -sS -H "Authorization: Bearer $TOKAMAK_KEY" \
-  "https://api.tokamak.sh/v1/usage/active-org/analytics/export/focus?start_date=2026-09-01&end_date=2026-09-30" \
+  "https://gateway.example.com/v1/usage/active-org/analytics/export/focus?start_date=2026-09-01&end_date=2026-09-30" \
   -o tokamak-focus-2026-09.csv
 duckdb -c "SELECT ChargePeriodStart::date AS day, SUM(BilledCost::decimal) FROM 'tokamak-focus-2026-09.csv' GROUP BY 1 ORDER BY 1"
 ```

@@ -145,6 +145,8 @@ jobs:
           pnpm --filter @tokamak/admin build
         env:
           TOKAMAK_API_BASE_URL: http://localhost:8080/
+      - name: Documentation site
+        run: pnpm --filter @tokamak/docs build
 
   images:
     name: image build (${{ matrix.image }})

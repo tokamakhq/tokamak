@@ -5,25 +5,25 @@ description: Choose your deployment, install its CLI, authenticate and launch yo
 
 ## Choose your deployment
 
-The `tokamak` command talks to `https://api.tokamak.sh` by default. If you run your own Tokamak deployment, point the CLI at your gateway with `--api-url`, as shown under [Authenticate](#authenticate).
+The `tokamak` command talks to the local stack at `http://localhost:8080` by default. If your Tokamak deployment is somewhere else, point the CLI at your gateway with `--api-url` or `TOKAMAK_BASE_URL`, as shown under [Authenticate](#authenticate).
 
 ## Install the CLI
 
 On macOS or Linux:
 
 ```bash
-curl -fsSL https://tokamak.sh/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.sh | bash
 ```
 
 In Windows PowerShell:
 
 ```powershell
-iwr -useb https://tokamak.sh/install.ps1 | iex
+iwr -useb https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.ps1 | iex
 ```
 
-Your workspace's **Setup guide** page shows the commands for your own deployment.
+The installer downloads the binary from the latest [GitHub Release](https://github.com/tokamakhq/tokamak/releases). To install from a mirror or an internal artifact server instead, set `TOKAMAK_RELEASES_URL` to a URL that serves `manifest.json` and the `tokamak-<os>-<arch>` binaries; `tokamak update` reads the same variable. A self-hosted web app serves the same installers at `/install.sh` and `/install.ps1`.
 
-The installer verifies the download against the release checksum, installs the command and then runs `auth` for you (see below). It prints only what you need. To also see the download URL, parts and hash, pass `TOKAMAK_DEBUG=1` to the installer: `curl -fsSL https://tokamak.sh/install.sh | TOKAMAK_DEBUG=1 bash`, or in PowerShell `$env:TOKAMAK_DEBUG = "1"` before the `iwr` line.
+The installer verifies the download against the release checksum, installs the command and then runs `auth` for you (see below). It prints only what you need. To also see the download URL and hash, pass `TOKAMAK_DEBUG=1` to the installer: `curl -fsSL https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.sh | TOKAMAK_DEBUG=1 bash`, or in PowerShell `$env:TOKAMAK_DEBUG = "1"` before the `iwr` line.
 
 - **Windows:** the command works in the same PowerShell window straight away. Terminals that were already open need a restart.
 - **macOS and Linux:** `curl … | bash` cannot change the shell you typed into. Open a new terminal, or run the `export PATH=…` line the installer prints.
@@ -59,7 +59,7 @@ Login does not ask you to choose a default model. It saves the credential, then 
 Start a coding agent through Tokamak:
   tokamak launch claude
   tokamak launch codex
-Guides for every agent: https://tokamak.sh/docs/getting-started/coding-agents
+Guides for every agent: https://github.com/tokamakhq/tokamak/tree/main/tokamak-docs/content/docs/getting-started/coding-agents
 ```
 
 - **Models:** how many models this account can use. With none, ask your organization's administrator to enable one. A server that routes Claude natively reports `Claude models are routed by this server` instead.

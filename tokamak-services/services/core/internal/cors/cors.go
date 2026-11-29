@@ -17,11 +17,8 @@ var DefaultAllowedOrigins = []string{
 	"http://127.0.0.1:3000",
 	"http://127.0.0.1:3001",
 	"http://127.0.0.1:8080",
-	"https://tokamak.sh",
 	"https://dev.example.com",
-	"https://api.tokamak.sh",
 	"https://api-dev.example.com",
-	"https://tokamak.sh",
 	"http://tauri.localhost",
 	"tauri://localhost",
 }

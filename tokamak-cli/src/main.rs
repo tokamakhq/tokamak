@@ -13,6 +13,7 @@ mod organizations;
 mod platform;
 mod process;
 mod readiness;
+mod release;
 mod skills;
 mod teams;
 mod testutil;

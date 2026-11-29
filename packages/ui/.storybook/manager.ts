@@ -17,7 +17,7 @@ const tokamakTheme = create({
 
   // Brand
   brandTitle: "Tokamak Design System",
-  brandUrl: "https://tokamak.sh",
+  brandUrl: "https://github.com/tokamakhq/tokamak",
   brandTarget: "_blank",
 
   // Accent — brand orange (light-mode value; chrome is light)

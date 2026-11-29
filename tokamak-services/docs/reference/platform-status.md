@@ -64,11 +64,11 @@ Each service card shows how many pods reported recently and their image versions
 
 Statuses use status-page vocabulary: `operational`, `degraded`, `partial_outage` (some feature is misconfigured), `major_outage` (a live check fails) and `unknown`. The top-level `status` is the worst of the components. Only features on the request path feed a component, so a misconfigured optional integration such as the archive bucket never shows up as a public outage. The body never carries settings, versions, pods, hosts or check details (`TestPublicSummaryCarriesNoDetail`).
 
-### Building status.tokamak.sh
+### Building a status page
 
 The endpoint is designed so a separate status site can poll every band:
 
-- Poll `https://api.tokamak.sh/v1/status`, `https://api-stag.example.com/v1/status` and so on, at most every 30 s; a faster poll gets the cached snapshot. Treat a network error or a non-`200` as `major_outage` for that band. For example, if the gateway or core is down, nothing answers.
+- Poll `https://gateway.example.com/v1/status`, `https://api-stag.example.com/v1/status` and so on, at most every 30 s; a faster poll gets the cached snapshot. Treat a network error or a non-`200` as `major_outage` for that band. For example, if the gateway or core is down, nothing answers.
 - Read from a server or an edge worker where you can. A browser read from another origin depends on the gateway's CORS: with `GATEWAY_CORS_STRICT` on, add the status site's origin to `CORS_ALLOWED_ORIGINS`. Core cannot set CORS headers itself, because the gateway strips upstream CORS headers.
 - The summary says nothing about one customer's requests. It is the deployment's own judgement of its components.
 

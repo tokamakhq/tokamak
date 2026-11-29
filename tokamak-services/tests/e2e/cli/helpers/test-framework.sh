@@ -266,7 +266,7 @@ setup_test_config() {
   "opus_model": "test-opus",
   "sonnet_model": "test-sonnet",
   "haiku_model": "test-haiku",
-  "email": "e2e@test.tokamak.sh",
+  "email": "e2e@test.example.com",
   "logging_enabled": true,
   "project": "",
   "created_at": "2025-01-01T00:00:00.000Z"
@@ -286,7 +286,7 @@ cleanup_test_config() {
 MOCK_SERVER_PID=""
 MOCK_API_PORT="${MOCK_API_PORT:-18932}"
 MOCK_API_KEY="${MOCK_API_KEY:-tok_e2e_mock_key}"
-MOCK_API_EMAIL="${MOCK_API_EMAIL:-e2e@test.tokamak.sh}"
+MOCK_API_EMAIL="${MOCK_API_EMAIL:-e2e@test.example.com}"
 MOCK_API_TOKEN=""
 MOCK_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

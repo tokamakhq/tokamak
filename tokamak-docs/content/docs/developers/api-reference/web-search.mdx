@@ -10,7 +10,7 @@ These are calls your code makes on purpose, for example from an agent's own `web
 ## Search
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/web_search \
+curl -sS https://gateway.example.com/v1/web_search \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query": "open source llm router", "max_results": 5}'
@@ -50,7 +50,7 @@ An unknown field anywhere in the body is refused with `400 invalid_request`, so 
 ## Fetch
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/web_fetch \
+curl -sS https://gateway.example.com/v1/web_fetch \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"url": "https://example.com"}'

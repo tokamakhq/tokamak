@@ -80,7 +80,7 @@ function withAgentIcons(tree: Root): Root {
   return { ...tree, fallback: undefined, children: injectIcons(tree.children) };
 }
 
-const MAIN_SITE_URL = process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'https://tokamak.sh';
+const MAIN_SITE_URL = process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'http://localhost:3001';
 
 export const metadata: Metadata = {
   metadataBase: new URL(`${MAIN_SITE_URL}/docs`),

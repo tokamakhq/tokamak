@@ -3,18 +3,18 @@ import { describe, expect, it } from "vitest";
 import { cliCommandName } from "./cli-command";
 
 describe("cliCommandName", () => {
-  it("names the band binary for the known tokamak.sh hosts", () => {
+  it("names the band binary for the known band hosts", () => {
     expect(cliCommandName("https://api-stag.example.com/")).toBe("tokamak-stag");
     expect(cliCommandName("https://stag.example.com/")).toBe("tokamak-stag");
     expect(cliCommandName("https://api-dev.example.com/")).toBe("tokamak-dev");
     expect(cliCommandName("https://dev.example.com/")).toBe("tokamak-dev");
-    expect(cliCommandName("https://api.tokamak.sh/")).toBe("tokamak");
-    expect(cliCommandName("https://tokamak.sh/")).toBe("tokamak");
+    expect(cliCommandName("https://api.example.com/")).toBe("tokamak");
+    expect(cliCommandName("https://example.com/")).toBe("tokamak");
   });
 
   it("matches the whole host, not a substring", () => {
     expect(cliCommandName("https://api-stag.example.com.evil.example/")).toBe("tokamak");
-    expect(cliCommandName("https://notapi-stag.tokamak.sh/")).toBe("tokamak");
+    expect(cliCommandName("https://notapi-stag.example.com/")).toBe("tokamak");
   });
 
   it("falls back to the plain binary for local stacks, custom gateways and junk", () => {

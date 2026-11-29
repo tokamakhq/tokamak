@@ -25,7 +25,7 @@ This Bash example saves the headers from a model-list request:
 
 ```bash
 curl -sS -D response-headers.txt \
-  https://api.tokamak.sh/v1/models \
+  https://gateway.example.com/v1/models \
   -H "Authorization: Bearer $TOKAMAK_API_KEY"
 ```
 
@@ -43,7 +43,7 @@ A request rejected before inference admission may have no execution ID. Provider
 Save the execution ID as `EXECUTION_ID`, then query:
 
 ```bash
-curl -sS --get https://api.tokamak.sh/v1/generation \
+curl -sS --get https://gateway.example.com/v1/generation \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   --data-urlencode "id=$EXECUTION_ID"
 ```

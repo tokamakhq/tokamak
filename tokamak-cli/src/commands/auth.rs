@@ -644,7 +644,7 @@ fn login_locked(
 
     // Save config. Hydrate the config object we just wrote rather than
     // re-loading via load_tokamak_config(): the installer runs auth with
-    // TOKAMAK_BASE_URL set to the *web* URL (e.g. https://tokamak.sh) so it
+    // TOKAMAK_BASE_URL set to the *web* URL (e.g. https://app.example.com) so it
     // can download the CLI binary, and load_tokamak_config() would re-apply
     // that env value over the resolved API endpoint — persisting the wrong
     // (web) host as api_endpoint.
@@ -763,7 +763,7 @@ fn complete_login(
 }
 
 /// The coding-agent guides, printed at the end of a login.
-const AGENT_GUIDES_URL: &str = "https://tokamak.sh/docs/getting-started/coding-agents";
+const AGENT_GUIDES_URL: &str = "https://github.com/tokamakhq/tokamak/tree/main/tokamak-docs/content/docs/getting-started/coding-agents";
 
 pub fn run_auth(
     api_url: Option<&str>,
@@ -1201,7 +1201,7 @@ mod relogin_tests {
             let _home = isolated_home();
             write_saved(&json!({
                 "config_version": 5,
-                "api_endpoint": "https://tokamak.sh",
+                "api_endpoint": "https://dev.example.com",
                 "api_key": "old-fixture",
                 "user_id": "7",
                 "default_model": "fixture/model",
@@ -1214,20 +1214,20 @@ mod relogin_tests {
             }));
             let minted = Cell::new(false);
             let acquire = |base: Option<&str>, _: AcquireOptions| {
-                assert_eq!(base, Some("https://api.tokamak.sh"));
+                assert_eq!(base, Some("https://api-dev.example.com"));
                 minted.set(true);
-                Ok(fresh_creds("https://api.tokamak.sh", picked))
+                Ok(fresh_creds("https://api-dev.example.com", picked))
             };
             assert!(matches!(login(&acquire), Ok(LoginOutcome::Fresh { .. })));
             assert!(minted.get(), "the old host's key must not be reused");
             let saved = load_saved_tokamak_config().unwrap();
-            assert_eq!(saved.api_endpoint, "https://api.tokamak.sh");
+            assert_eq!(saved.api_endpoint, "https://api-dev.example.com");
             assert_eq!(saved.api_key, "fresh-fixture");
             assert_eq!(saved.claude_disable_nonessential_traffic, Some(true));
             for profile in profiles_of(&saved) {
                 assert!(
                     !(profile["api_key"] == "old-fixture"
-                        && profile["endpoint"] == "https://api.tokamak.sh"),
+                        && profile["endpoint"] == "https://api-dev.example.com"),
                     "old key filed under the new host: {profile}"
                 );
             }
@@ -1239,7 +1239,7 @@ mod relogin_tests {
         let _home = isolated_home();
         write_saved(&json!({
             "config_version": 3,
-            "api_endpoint": "https://tokamak.sh",
+            "api_endpoint": "https://dev.example.com",
             "api_key": "old-fixture",
             "user_id": "7",
             "default_model": "fixture/model",

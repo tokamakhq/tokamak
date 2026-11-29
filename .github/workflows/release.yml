@@ -1,0 +1,175 @@
+# Publishes the Tokamak CLI as a GitHub Release.
+#
+# Push a tag `v<version>` (for example `v2.6.0`) that matches the version in
+# tokamak-cli/Cargo.toml. The workflow builds the CLI for five platforms,
+# generates manifest.json and SHA256SUMS (scripts/release/make-manifest.py) and
+# creates the release with the preinstalled `gh` CLI and the workflow's own
+# GITHUB_TOKEN. Nothing else is trusted: no third-party actions, no secrets.
+#
+# Consumers: tokamak-web/public/install.sh and install.ps1, and `tokamak update`,
+# all read https://github.com/tokamakhq/tokamak/releases/latest/download/
+# (override: TOKAMAK_RELEASES_URL). A tag with a suffix (v2.7.0-rc.1) is
+# published as a prerelease, which `latest` never points at.
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # glibc builds on the oldest hosted images, so the binaries run on
+          # every current distribution.
+          - asset: tokamak-linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            exe: tokamak
+            smoke: true
+          - asset: tokamak-linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            exe: tokamak
+            smoke: true
+          - asset: tokamak-darwin-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            exe: tokamak
+            smoke: true
+          # Cross-compiled on the arm64 runner with Apple's toolchain.
+          - asset: tokamak-darwin-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            exe: tokamak
+            smoke: false
+          - asset: tokamak-windows-x64.exe
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: tokamak.exe
+            smoke: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: tokamak-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tag names the release; Cargo.toml is the version dev builds report.
+      # They must agree, or `tokamak --version` would contradict the manifest.
+      - name: Check the tag matches Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          cargo_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "::error::tag '$TAG' is not v<major>.<minor>.<patch>"
+            exit 1
+          fi
+          if [[ "${version%%[-+]*}" != "${cargo_version%%[-+]*}" ]]; then
+            echo "::error::tag '$TAG' does not match tokamak-cli/Cargo.toml version '$cargo_version'"
+            exit 1
+          fi
+
+      - name: Add the Rust target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup target add "$TARGET"
+
+      - name: Build
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          # build.rs stamps the version (the leading "v" is stripped) and a
+          # build date into the binary; no band is set, so this is plain `tokamak`.
+          TOKAMAK_CLI_VERSION="$TAG" cargo build --locked --release --target "$TARGET"
+
+      - name: Smoke test
+        if: matrix.smoke
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+          TOKAMAK_SKIP_AUTO_UPDATE: "1"
+        run: |
+          reported="$("target/$TARGET/release/$EXE" --version)"
+          echo "reports: $reported"
+          [[ "$reported" == *"${TAG#v}"* ]] || { echo "::error::binary reports '$reported', expected ${TAG#v}"; exit 1; }
+
+      - name: Stage the asset
+        env:
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          mkdir -p ../dist
+          cp "target/$TARGET/release/$EXE" "../dist/$ASSET"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: create the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and upload its assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate manifest.json and SHA256SUMS
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 scripts/release/make-manifest.py dist --version "$TAG"
+          cat dist/manifest.json
+          (cd dist && sha256sum --check SHA256SUMS)
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" \
+            --verify-tag \
+            --title "Tokamak CLI $TAG" \
+            --generate-notes \
+            "${flags[@]}" \
+            dist/tokamak-linux-x64 \
+            dist/tokamak-linux-arm64 \
+            dist/tokamak-darwin-arm64 \
+            dist/tokamak-darwin-x64 \
+            dist/tokamak-windows-x64.exe \
+            dist/manifest.json \
+            dist/SHA256SUMS

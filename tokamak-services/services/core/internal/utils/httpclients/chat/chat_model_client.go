@@ -159,7 +159,7 @@ func (c *ChatModelClient) ListModels(ctx context.Context) (*ModelsResponse, erro
 		return nil, err
 	}
 	// A stopped redirect is not an empty catalog: sync would deactivate models.
-	if resp.IsError() || (resp.StatusCode() >= 300 && resp.StatusCode() < 400) {
+	if resp.IsStatusFailure() || (resp.StatusCode() >= 300 && resp.StatusCode() < 400) {
 		return nil, c.errorFromResponse(ctx, resp, "list models request failed")
 	}
 	return &respBody, nil

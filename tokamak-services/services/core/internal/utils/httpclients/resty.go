@@ -23,7 +23,7 @@ func NewClient(clientName string) *resty.Client {
 	client := resty.New().SetTimeout(30 * time.Second).SetTransport(http.DefaultTransport)
 	// Provider credentials must stay at the selected endpoint. Keep the original
 	// response available to callers without replaying the request at Location.
-	client.SetRedirectPolicy(resty.NoRedirectPolicy())
+	client.SetRedirectPolicy(resty.RedirectNoPolicy())
 	client.AddRequestMiddleware(func(c *resty.Client, r *resty.Request) error {
 		start := time.Now()
 		ctx := context.WithValue(r.Context(), HTTPClientStartsAt{}, start)
@@ -38,7 +38,7 @@ func NewClient(clientName string) *resty.Client {
 		requestBody := r.Request.Context().Value(HTTPClientRequestBody{})
 		latency := time.Since(startTime)
 		var responseBody any
-		if !r.Request.DoNotParseResponse {
+		if !r.Request.IsResponseDoNotParse {
 			responseBody = r.Result()
 		}
 

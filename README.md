@@ -288,7 +288,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). Security issues: [SECURITY.md](./SECUR
 
 ## License
 
-Tokamak is licensed under the [Apache License 2.0](./LICENSE).
+Tokamak is licensed under the [MIT License](./LICENSE).
 
 <div align="center">
 <sub><a href="https://tokamak.sh">tokamak.sh</a></sub>

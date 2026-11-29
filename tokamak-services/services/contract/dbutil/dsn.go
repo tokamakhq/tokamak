@@ -161,14 +161,21 @@ func urlWithOptions(dsn, option string) (string, error) {
 			}
 			existing = decoded
 		}
-		segments = append(segments, "options="+url.QueryEscape(mergeOptions(existing, option)))
+		segments = append(segments, "options="+escapeOption(mergeOptions(existing, option)))
 		replaced = true
 	}
 	if !replaced {
-		segments = append(segments, "options="+url.QueryEscape(option))
+		segments = append(segments, "options="+escapeOption(option))
 	}
 	u.RawQuery = strings.Join(segments, "&")
 	return u.String(), nil
+}
+
+// escapeOption percent-encodes an options value with spaces as %20. libpq, and
+// pgx since v5.13, read '+' in a URI query literally, so url.QueryEscape's '+'
+// for a space would arrive as part of the option name ("+search_path").
+func escapeOption(v string) string {
+	return strings.ReplaceAll(url.QueryEscape(v), "+", "%20")
 }
 
 // ── keyword form ────────────────────────────────────────────────────────────

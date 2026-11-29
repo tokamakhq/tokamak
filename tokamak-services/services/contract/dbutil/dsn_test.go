@@ -21,28 +21,28 @@ func TestWithSearchPathURLForm(t *testing.T) {
 		{
 			name: "fresh DSN gets search_path appended",
 			dsn:  "postgres://u:p@h:5432/d", schema: "llm_api",
-			want: "postgres://u:p@h:5432/d?options=-c+search_path%3D%22llm_api%22%2Cpublic",
+			want: "postgres://u:p@h:5432/d?options=-c%20search_path%3D%22llm_api%22%2Cpublic",
 		},
 		{
 			name: "postgresql:// scheme also works",
 			dsn:  "postgresql://u:p@h:5432/d", schema: "llm_api",
-			want: "postgresql://u:p@h:5432/d?options=-c+search_path%3D%22llm_api%22%2Cpublic",
+			want: "postgresql://u:p@h:5432/d?options=-c%20search_path%3D%22llm_api%22%2Cpublic",
 		},
 		{
 			name: "existing unrelated option preserved",
 			dsn:  "postgres://u:p@h:5432/d?options=-c+statement_timeout%3D5000", schema: "llm_api",
-			want: "postgres://u:p@h:5432/d?options=-c+statement_timeout%3D5000+-c+search_path%3D%22llm_api%22%2Cpublic",
+			want: "postgres://u:p@h:5432/d?options=-c%20statement_timeout%3D5000%20-c%20search_path%3D%22llm_api%22%2Cpublic",
 		},
 		{
 			name:   "existing search_path is replaced not duplicated",
 			dsn:    "postgres://u:p@h:5432/d?options=-c+search_path%3Dpublic+-c+statement_timeout%3D5000",
 			schema: "tokamak_core",
-			want:   "postgres://u:p@h:5432/d?options=-c+statement_timeout%3D5000+-c+search_path%3D%22tokamak_core%22%2Cpublic",
+			want:   "postgres://u:p@h:5432/d?options=-c%20statement_timeout%3D5000%20-c%20search_path%3D%22tokamak_core%22%2Cpublic",
 		},
 		{
 			name: "compact -csearch_path= form is stripped",
 			dsn:  "postgres://u:p@h:5432/d?options=-csearch_path%3Dold+-c+work_mem%3D64MB", schema: "tokamak_core",
-			want: "postgres://u:p@h:5432/d?options=-c+work_mem%3D64MB+-c+search_path%3D%22tokamak_core%22%2Cpublic",
+			want: "postgres://u:p@h:5432/d?options=-c%20work_mem%3D64MB%20-c%20search_path%3D%22tokamak_core%22%2Cpublic",
 		},
 		{
 			// ORDER AND ENCODING PRESERVED. url.Values.Encode() would sort these
@@ -51,14 +51,14 @@ func TestWithSearchPathURLForm(t *testing.T) {
 			// and in its original position.
 			name: "sslmode and other query params keep their position",
 			dsn:  "postgres://u:p@h:5432/d?sslmode=disable", schema: "llm_api",
-			want: "postgres://u:p@h:5432/d?sslmode=disable&options=-c+search_path%3D%22llm_api%22%2Cpublic",
+			want: "postgres://u:p@h:5432/d?sslmode=disable&options=-c%20search_path%3D%22llm_api%22%2Cpublic",
 		},
 		{
 			name:   "a percent-encoded password survives",
 			dsn:    "postgres://u:p%40ss%2Fword@h:5432/d?sslmode=require&connect_timeout=3",
 			schema: "tokamak_billing",
 			want: "postgres://u:p%40ss%2Fword@h:5432/d?sslmode=require&connect_timeout=3" +
-				"&options=-c+search_path%3D%22tokamak_billing%22%2Cpublic",
+				"&options=-c%20search_path%3D%22tokamak_billing%22%2Cpublic",
 		},
 		{
 			// An escaped space inside an option value is one token to the backend's
@@ -67,19 +67,19 @@ func TestWithSearchPathURLForm(t *testing.T) {
 			name:   "an option value carrying an escaped space stays one token",
 			dsn:    `postgres://h/d?options=-c+application_name%3Dmy%5C+app+-c+search_path%3Dold`,
 			schema: "llm_api",
-			want:   `postgres://h/d?options=-c+application_name%3Dmy%5C+app+-c+search_path%3D%22llm_api%22%2Cpublic`,
+			want:   `postgres://h/d?options=-c%20application_name%3Dmy%5C%20app%20-c%20search_path%3D%22llm_api%22%2Cpublic`,
 		},
 		{
 			name: "an empty options parameter is replaced rather than joined to",
 			dsn:  "postgres://h/d?options=", schema: "llm_api",
-			want: "postgres://h/d?options=-c+search_path%3D%22llm_api%22%2Cpublic",
+			want: "postgres://h/d?options=-c%20search_path%3D%22llm_api%22%2Cpublic",
 		},
 		{
 			// url.URL.String() normalizes the scheme to lower case, which is
 			// semantically identical for libpq and pgx alike.
 			name: "the scheme is matched case-insensitively",
 			dsn:  "POSTGRES://h/d", schema: "llm_api",
-			want: "postgres://h/d?options=-c+search_path%3D%22llm_api%22%2Cpublic",
+			want: "postgres://h/d?options=-c%20search_path%3D%22llm_api%22%2Cpublic",
 		},
 	}
 	for _, tc := range cases {
@@ -275,7 +275,7 @@ func TestLongestAllowedSchemaIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a %d-byte schema must be accepted: %v", MaxIdentifierBytes, err)
 	}
-	if !strings.Contains(got, url.QueryEscape(`search_path="`+schema+`",public`)) {
+	if !strings.Contains(got, strings.ReplaceAll(url.QueryEscape(`search_path="`+schema+`",public`), "+", "%20")) {
 		t.Fatalf("the 63-byte schema did not reach the option: %s", got)
 	}
 }

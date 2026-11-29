@@ -89,7 +89,7 @@
     "@vitejs/plugin-react": "catalog:",
     "axe-playwright": "^2.2.2",
     "chromatic": "^17.0.0",
-    "jsdom": "^26.0.0",
+    "jsdom": "^31.0.1",
     "react": "catalog:",
     "react-dom": "catalog:",
     "storybook": "catalog:",

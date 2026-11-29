@@ -1,0 +1,53 @@
+# Disposable customer UX verification. Use with preview + billing-dev overrides.
+# Named separately from the existing stack; no shared Docker DNS aliases/data.
+networks:
+  default:
+    name: tokamak_customer_ux_default
+
+services:
+  api-db:
+    ports: !override
+      - "127.0.0.1:35432:5432"
+  redis:
+    ports: !override
+      - "127.0.0.1:36379:6379"
+  tokamak-gateway:
+    ports: !override
+      - "127.0.0.1:38080:38080"
+      - "127.0.0.1:39092:39092"
+  tokamak-auth:
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+      TOKAMAK_AUTH_INVITATION_SMTP_HOST: mailpit
+      TOKAMAK_AUTH_INVITATION_SMTP_PORT: "1025"
+      TOKAMAK_AUTH_INVITATION_SMTP_REQUIRE_TLS: "false"
+      TOKAMAK_AUTH_INVITATION_SMTP_FROM: "Tokamak Local <invitations@example.invalid>"
+      TOKAMAK_AUTH_INVITATION_APP_URL: "http://localhost:33001"
+  tokamak-billing:
+    ports: !override
+      - "127.0.0.1:38093:8093"
+      - "127.0.0.1:39094:9094"
+  web:
+    ports: !override
+      - "127.0.0.1:33001:3001"
+  admin:
+    ports: !override
+      - "127.0.0.1:33003:3003"
+  docs:
+    ports: !override
+      - "127.0.0.1:33002:3000"
+  usagestub:
+    ports: !override
+      - "127.0.0.1:39876:9876"
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    command: ["--database", "/data/mailpit.db"]
+    volumes:
+      - mailpit-data:/data
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:38025:8025"
+    profiles: ["api", "full"]
+
+volumes:
+  mailpit-data:

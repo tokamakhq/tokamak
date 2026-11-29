@@ -1,0 +1,106 @@
+name: trivy
+
+# Repo-wide Trivy filesystem scan: vulnerable deps (SCA), secrets, and IaC
+# misconfig. Container images are scanned by the image job in ci.yml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Daily re-scan against a fresh DB surfaces newly disclosed CVEs.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: trivy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  filesystem:
+    name: fs (vuln, secret, misconfig)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # post the findings as a sticky PR comment
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # Cache the Trivy DB (key rolls daily) to avoid ghcr.io pull rate-limits.
+      - name: Resolve cache date
+        id: date
+        run: echo "date=$(date +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: Cache Trivy DB
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ github.workspace }}/.cache/trivy
+          key: trivy-db-${{ steps.date.outputs.date }}
+          restore-keys: trivy-db-
+
+      # Report pass: lists CRITICAL/HIGH/MEDIUM, never blocks (exit-code 0).
+      - name: Trivy scan (report)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: table
+          output: trivy-fs.txt
+          severity: CRITICAL,HIGH,MEDIUM
+          ignore-unfixed: true
+          exit-code: "0"
+          cache-dir: ${{ github.workspace }}/.cache/trivy
+
+      # Format the report as Markdown once; reused by the summary and PR comment.
+      - name: Build report markdown
+        if: always()
+        run: |
+          {
+            echo "## 🛡️ Trivy filesystem scan"
+            echo
+            echo "Scanners: vuln, secret, misconfig · CRITICAL/HIGH/MEDIUM (fixable). The PR check fails only on HIGH/CRITICAL."
+            echo
+            echo "<details><summary>Full report</summary>"
+            echo
+            echo '```'
+            if [ -s trivy-fs.txt ]; then cat trivy-fs.txt; else echo "No findings."; fi
+            echo '```'
+            echo
+            echo "</details>"
+          } > trivy-fs.md
+
+      # Surface the report on the run's Summary page (every trigger).
+      - name: Publish scan to job summary
+        if: always()
+        run: cat trivy-fs.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Post the report as one sticky PR comment, updated in place each push.
+      # Skipped on fork PRs (read-only GITHUB_TOKEN).
+      - name: Comment scan results on PR
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: marocchino/sticky-pull-request-comment@0ea0beb66eb9baf113663a64ec522f60e49231c0 # v3.0.4
+        with:
+          header: trivy-fs
+          path: trivy-fs.md
+
+      # PR gate: fails on fixable HIGH/CRITICAL. Reuses the DB from the report pass.
+      - name: Trivy scan (PR gate)
+        if: github.event_name == 'pull_request'
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: "true"
+          TRIVY_SKIP_CHECK_UPDATE: "true"
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          cache-dir: ${{ github.workspace }}/.cache/trivy

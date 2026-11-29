@@ -1,0 +1,10 @@
+HTTP 429
+Content-Type: application/json; charset=utf-8
+Retry-After: 60
+
+{
+  "error": "upstream_cooldown",
+  "message": "upstream_cooldown",
+  "retry_after_seconds": 60,
+  "retryable": true
+}

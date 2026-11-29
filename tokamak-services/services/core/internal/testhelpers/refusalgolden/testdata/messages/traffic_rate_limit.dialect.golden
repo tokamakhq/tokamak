@@ -1,0 +1,14 @@
+HTTP 429
+Content-Type: application/json; charset=utf-8
+Retry-After: 17
+
+{
+  "error": {
+    "code": "rate_limit",
+    "message": "Tokamak rate limit reached for this organization, team, user or API key. Retry after 17 seconds.",
+    "type": "rate_limit_error"
+  },
+  "retry_after_seconds": 17,
+  "retryable": true,
+  "type": "error"
+}

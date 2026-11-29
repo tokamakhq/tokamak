@@ -1,0 +1,11 @@
+include:
+  - path: infrastructure.yml
+  - path: services-core.yml
+  - path: services-auth.yml
+  - path: services-billing.yml
+  - path: services-gateway.yml
+  - path: demo-upstream.yml
+  - path: apps-web.yml
+  - path: apps-admin.yml
+  - path: apps-docs.yml
+  - path: observability.yml

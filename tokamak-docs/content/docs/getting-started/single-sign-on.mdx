@@ -1,0 +1,101 @@
+---
+title: Verified domains and single sign-on
+description: Prove your organization owns its email domain, let colleagues join automatically, and sign them in with your own identity provider (OIDC or SAML), optionally required.
+---
+
+Your organization's owners and admins (`org.admin`) can do three things under **Organization › Settings**, each building on the one before:
+
+1. **Verify a domain**: prove with a DNS record that you control an email domain, such as `example.com`.
+2. **Auto-join**: let anyone who signs in with a confirmed address on a verified domain become a member automatically.
+3. **Single sign-on**: sign those people in with your own identity provider (Okta, Microsoft Entra ID, Google Workspace, Keycloak, or any OIDC or SAML 2.0 provider), and optionally make it the only way in.
+
+Personal accounts cannot claim domains. Switch to a shared organization first.
+
+## Verify a domain
+
+1. Under **Verified domains**, enter the domain and select **Add domain**. You can also paste an address such as `ops@example.com`; Tokamak keeps only the domain.
+2. Add the **TXT** record shown at your DNS provider. Its name is `_tokamak-verification.<your domain>` and its value is `tokamak-domain-verification=` followed by a token unique to your organization. A TXT record with the same value on the domain itself also works.
+3. Select **Verify**. DNS changes can take a few minutes to become visible. Until the record is found, the domain stays **Pending verification** and the last check is shown under the record.
+
+<DocScreenshot src="/docs/images/guides/org-domains/pending-txt-record.jpg" alt="The Verified domains panel with globex.test pending verification: the TXT record to add (type TXT, name _tokamak-verification.globex.test, a tokamak-domain-verification value with copy buttons) and the error 'the TXT record was not found yet; DNS changes can take a few minutes'" caption="A domain waiting for its TXT record. Test domain and token from a local deployment." width={1104} height={402} />
+
+Some domains are refused:
+
+- **Public mailbox providers** such as `gmail.com`, `outlook.com` or `icloud.com`. Nobody can prove control of them.
+- **A domain another organization has already verified.** A domain belongs to one organization at a time. If you believe you own a domain someone else verified, contact Tokamak support.
+
+<DocScreenshot src="/docs/images/guides/org-domains/claimed-elsewhere.jpg" alt="The Verified domains panel refusing acme.test with the error 'another organization has already verified this domain'" caption="Another organization already verified acme.test." width={1104} height={208} />
+
+### Keeping a domain verified
+
+Tokamak checks the record again about once a day. If it goes missing, the domain shows **Record missing**. If it is still missing three days later, the domain returns to pending and auto-join stops. **Check again** runs the check immediately, and a failed manual check counts toward the same three days. Keep the TXT record in place for as long as you want the domain verified.
+
+Removing a domain, losing its verification or turning auto-join off **never removes anyone**. Remove members from the People page.
+
+## Let colleagues join automatically
+
+Turn on **Auto-join** for a verified domain. From then on, anyone who signs in with a confirmed address on it becomes a **member** of your organization, alongside their own personal account. Existing members keep their roles. **Enroll existing users now** adds people who already have a Tokamak account on that domain.
+
+<DocScreenshot src="/docs/images/guides/org-domains/verified-auto-join.jpg" alt="The Verified domains panel with acme.test verified, auto-join switched on, a Check again button, and the notice 'New sign-ins from @acme.test now join as members'" caption="A verified domain with auto-join on." width={1104} height={294} />
+
+The next time a colleague signs in, they see your organization next to their personal account:
+
+<DocScreenshot src="/docs/images/guides/org-domains/auto-joined-picker.jpg" alt="The Choose your organization dialog after sign-in: Acme Corp with role Member, and Personal account with role Owner marked Current" caption="bob@acme.test after his first sign-in: auto-joined to Acme Corp as a member. Example names." width={560} height={380} compact />
+
+Only addresses the sign-in method has confirmed count. An unconfirmed address, a subdomain (`eu.example.com` is not `example.com`) or an archived organization never auto-joins anyone.
+
+## Connect your identity provider
+
+You need at least one verified domain. Under **Single sign-on**:
+
+1. Choose **OpenID Connect** or **SAML 2.0**.
+2. Register Tokamak at your identity provider with the values the panel shows:
+   - **OpenID Connect**: create a confidential web application and add the **Redirect URI**.
+   - **SAML 2.0**: add a service provider with the **Entity ID** and **ACS URL**, or import the **SP metadata** URL. Send the user's email address as the NameID (email format) or as an `email` attribute. `firstName` and `lastName` attributes are used when present.
+3. In Tokamak, enter a **Button name**, the provider's **OpenID discovery URL** (with the **Client ID** and **Client secret**) or its **SAML metadata URL**, and tick the verified domains it should cover.
+4. Select **Connect identity provider**.
+
+The metadata URL must be reachable over **https** from the public internet. Tokamak fetches it itself and refuses private and internal addresses; if your identity provider lives on a private network, ask your Tokamak operator to allow its host. The client secret is stored only in the sign-in service and is never shown again. Leave it blank when editing to keep it. Each organization has one connection, and a domain can be served by one connection only.
+
+## How people sign in
+
+On the sign-in page, people choose **Continue with single sign-on**, enter their work email and select **Continue**. Tokamak finds your organization's connection from the domain and sends them to your identity provider, with their address already filled in.
+
+<div className="grid gap-4 sm:grid-cols-2">
+<DocScreenshot src="/docs/images/guides/enterprise-sso/sign-in-sso-button.jpg" alt="The Tokamak sign-in card with Continue with Google, Continue with Microsoft, Continue with single sign-on, and the email and password form" caption="The sign-in page." width={496} height={677} compact />
+<DocScreenshot src="/docs/images/guides/enterprise-sso/sign-in-work-email.jpg" alt="The single sign-on step of the sign-in card: Work email alice@acme.test and a Continue button" caption="Entering a work email." width={496} height={451} compact />
+</div>
+
+<DocScreenshot src="/docs/images/guides/enterprise-sso/idp-sign-in.jpg" alt="The identity provider's sign-in page titled Acme corporate IdP (local test fixture) with alice@acme.test prefilled" caption="The identity provider's own page, here a local test provider. Tokamak never sees the password." width={560} height={500} compact />
+
+After signing in at your provider, a new person gets their personal account and, if auto-join is on for their domain, a membership in your organization, exactly as with any other sign-in.
+
+### Your provider can only sign in your domains
+
+Tokamak accepts an address from your identity provider only if it is on one of the domains the connection covers. If the provider returns any other address, the sign-in is refused and no Tokamak account is created or changed. The rule also holds if that identity later tries another sign-in method, even after the connection is removed. This stops one organization's provider from signing in as someone else's employee.
+
+<DocScreenshot src="/docs/images/guides/enterprise-sso/refused-foreign-address.jpg" alt="Authentication Failed: Your organization's identity provider returned an email address outside the organization's verified domains, so the sign-in was refused." caption="A provider returned mallory@victim.test, outside the connection's domains." width={496} height={226} compact />
+
+## Require single sign-on
+
+Turn on **Require single sign-on** to make your identity provider the only way in for the covered domains. Password, emailed code, Google and Microsoft sign-ins are refused for those addresses, and sessions people started with them stop working. Anyone who tries is offered **Continue with single sign-on** instead.
+
+<DocScreenshot src="/docs/images/guides/enterprise-sso/sso-required.jpg" alt="The sign-in card after a password attempt for bob@acme.test: 'Your organization requires single sign-on for this email address.' with a Continue with single sign-on link" caption="A password sign-in for a domain that requires single sign-on." width={496} height={793} compact />
+
+The requirement applies to your admins too. Test a sign-in through your provider before turning it on. If your provider later becomes unavailable, contact Tokamak support to switch the requirement off.
+
+Requiring single sign-on governs sign-in. API keys members already issued keep working until they are revoked, the member is removed or suspended, or (if your operator runs directory sync) the account is disabled in your directory.
+
+## Change or remove the connection
+
+- **Save changes** updates the connection. Switching between OpenID Connect and SAML replaces the provider, and people link it again at their next sign-in.
+- **Allow single sign-on** off keeps the settings but stops the button from offering your provider.
+- **Remove** deletes the connection. People who signed in through it keep their accounts and memberships, and use another sign-in method. Their addresses must still be on the domains the connection covered.
+- Removing a verified domain also removes it from the connection. A connection left with no domains switches off.
+
+## Related
+
+- [Organizations and teams](/getting-started/organizations-and-teams)
+- [Single sign-on for platform administrators](/admin/single-sign-on)
+- [Directory lifecycle sync](/admin/directory-lifecycle-sync)
+- [Error codes](/reference/error-codes#domains-and-single-sign-on)

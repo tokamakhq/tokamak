@@ -1,0 +1,13 @@
+{
+  "title": "Admin Guide",
+  "pages": [
+    "organizations",
+    "rbac",
+    "single-sign-on",
+    "directory-lifecycle-sync",
+    "connected-applications",
+    "claude-pool",
+    "bring-your-own-key",
+    "guardrails"
+  ]
+}

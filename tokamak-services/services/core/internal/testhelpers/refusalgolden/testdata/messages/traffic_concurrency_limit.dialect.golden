@@ -1,0 +1,14 @@
+HTTP 429
+Content-Type: application/json; charset=utf-8
+Retry-After: 2
+
+{
+  "error": {
+    "code": "concurrency_limit",
+    "message": "Too many concurrent requests for this organization, team, user or API key. Retry after 2 seconds.",
+    "type": "rate_limit_error"
+  },
+  "retry_after_seconds": 2,
+  "retryable": true,
+  "type": "error"
+}

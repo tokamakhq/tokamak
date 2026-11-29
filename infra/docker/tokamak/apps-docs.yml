@@ -1,0 +1,22 @@
+# Documentation Site Service
+# Next.js + Fumadocs documentation served at /docs.
+
+services:
+  docs:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/apps-docs.Dockerfile
+      args:
+        NEXT_PUBLIC_MAIN_SITE_URL: ${NEXT_PUBLIC_MAIN_SITE_URL:-https://tokamak.sh}
+    restart: unless-stopped
+    environment:
+      - NEXT_PUBLIC_MAIN_SITE_URL=${NEXT_PUBLIC_MAIN_SITE_URL:-https://tokamak.sh}
+    ports:
+      - "${DOCS_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/docs/').then(r=>{if(!r.ok)throw r.status}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    profiles: ["docs", "web", "full"]

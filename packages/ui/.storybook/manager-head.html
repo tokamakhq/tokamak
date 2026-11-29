@@ -1,0 +1,88 @@
+<style>
+  /* Storybook chrome refinements — shadcn-style density + spacing.
+   * The `create()` theme in manager.ts covers colors and fonts; this
+   * stylesheet adds the surgical tweaks (sidebar density, hover states,
+   * typography weight) that aren't exposed as theme tokens.
+   *
+   * FRAGILITY: a handful of selectors below (.css-1clz9o0, .css-1ngzu0z,
+   * [class*="MenuItem"], [class*="StoryWrapper"]) target Storybook's
+   * Emotion-generated class names. Those hashes are not stable across
+   * Storybook minor versions — on upgrade these specific rules will
+   * silently stop matching. Treat this stylesheet as best-effort
+   * cosmetic polish, not load-bearing. Chromatic, once wired, will catch the regression visually. */
+
+  /* Sidebar */
+  .sidebar-container {
+    font-size: 13px;
+  }
+
+  /* Tighter sidebar item heights — shadcn-style compact list */
+  .sidebar-item,
+  [data-nodetype="story"],
+  [data-nodetype="document"],
+  [data-nodetype="component"],
+  [data-nodetype="group"] {
+    font-weight: 400;
+    letter-spacing: -0.005em;
+  }
+
+  /* Selected item — subtle warm accent, not loud */
+  .sidebar-item[data-selected="true"],
+  [data-selected="true"] > * {
+    background-color: rgba(255, 82, 0, 0.06) !important;
+    color: #1f1d18 !important;
+  }
+
+  /* Hover — very subtle warm tint */
+  .sidebar-item:hover,
+  button.sidebar-subheading:hover {
+    background-color: rgba(31, 29, 24, 0.03) !important;
+  }
+
+  /* Component group headers — slightly bolder, uppercase tracking */
+  button.sidebar-subheading {
+    font-weight: 500;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #6a6659 !important;
+  }
+
+  /* Toolbar — tighter, less chunky */
+  .css-1clz9o0,
+  [class*="MenuItem"] {
+    font-weight: 400;
+  }
+
+  /* Story content border-radius — match @tokamak/ui's radius */
+  .css-1ngzu0z,
+  [class*="StoryWrapper"],
+  iframe[id*="storybook-preview"] {
+    border-radius: 8px;
+  }
+
+  /* Subtle scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(31, 29, 24, 0.15);
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(31, 29, 24, 0.25);
+  }
+
+  /* Brand title in the sidebar — let it breathe */
+  .sidebar-header {
+    padding-block: 16px;
+  }
+  .sidebar-header img,
+  .sidebar-header svg {
+    max-height: 28px;
+  }
+</style>

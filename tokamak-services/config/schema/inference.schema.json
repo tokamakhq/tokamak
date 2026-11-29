@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tokamakhq/tokamak/services/internal/common/config/inference-config",
+  "properties": {},
+  "additionalProperties": false,
+  "type": "object"
+}

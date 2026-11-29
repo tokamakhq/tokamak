@@ -1,0 +1,10 @@
+HTTP 503
+Content-Type: application/json; charset=utf-8
+Retry-After: 2
+
+{
+  "error": "traffic_capacity_unavailable",
+  "message": "traffic_capacity_unavailable",
+  "retry_after_seconds": 2,
+  "retryable": true
+}

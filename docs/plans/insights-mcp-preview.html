@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tokamak MCP — proposed configuration and data</title>
+  <link rel="stylesheet" href="../../packages/ui/src/tokens/tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--foreground); background: var(--background); font: 14px/1.55 system-ui, sans-serif; }
+    button, select { font: inherit; }
+    button, a, select { -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, a:focus-visible, select:focus-visible { outline: 3px solid var(--ring); outline-offset: 4px; }
+    .ribbon { background: var(--secondary); padding: 9px 28px; display: flex; justify-content: space-between; gap: 15px; font-size: 12px; }
+    .ribbon a { color: inherit; }
+    .layout { display: grid; grid-template-columns: 218px minmax(0, 1fr); min-height: calc(100vh - 37px); }
+    aside { border-right: 1px solid var(--border); padding: 28px 20px; background: var(--card); }
+    .brand { font-size: 23px; font-weight: 760; letter-spacing: -1px; margin-bottom: 34px; }
+    .brand span { color: var(--primary); font-size: 30px; margin-right: 9px; }
+    .workspace { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 26px; }
+    .workspace strong, .workspace small { display: block; }
+    .workspace small, .muted { color: var(--muted-foreground); }
+    .nav-label { color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 1.3px; font-size: 10px; margin: 22px 10px 8px; }
+    .nav-item { padding: 10px 12px; margin: 4px 0; border-radius: var(--radius); color: var(--muted-foreground); }
+    .nav-item.active { background: var(--secondary); color: var(--foreground); font-weight: 650; }
+    .sidebar-note { font-size: 12px; color: var(--muted-foreground); margin: 40px 12px 0; }
+    main { padding: 28px 38px 32px; max-width: 1500px; width: 100%; margin: auto; }
+    .breadcrumb { font-size: 12px; color: var(--muted-foreground); margin-bottom: 18px; }
+    .heading { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+    h1 { font-size: 31px; line-height: 1.2; letter-spacing: -1px; margin: 0 0 9px; }
+    h2 { font-size: 18px; line-height: 1.4; letter-spacing: -.3px; margin: 0 0 7px; }
+    h3 { font-size: 14px; margin: 0 0 7px; }
+    p { margin: 0 0 12px; }
+    .role-control { min-width: 185px; }
+    .role-control label { display: block; font-size: 11px; color: var(--muted-foreground); margin-bottom: 5px; }
+    select { width: 100%; border: 1px solid var(--border); padding: 9px 12px; background: var(--card); color: var(--foreground); border-radius: var(--radius); }
+    .tabs { display: flex; gap: 26px; margin: 24px 0; border-bottom: 1px solid var(--border); }
+    .tabs button { border: 0; background: transparent; padding: 12px 0; cursor: pointer; color: var(--muted-foreground); border-bottom: 2px solid transparent; }
+    .tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); font-weight: 650; }
+    [hidden] { display: none !important; }
+    .grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 20px; }
+    .card { border: 1px solid var(--border); border-radius: 12px; padding: 22px; background: var(--card); }
+    .card + .card { margin-top: 16px; }
+    .grid > .card + .card, .flow-branches > .card + .card { margin-top: 0; }
+    .eyebrow { text-transform: uppercase; letter-spacing: 1.4px; font-size: 10px; font-weight: 700; color: var(--primary); margin-bottom: 10px; }
+    .badge { display: inline-flex; padding: 4px 9px; border-radius: 20px; background: var(--secondary); font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .card-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 18px; }
+    .field { margin: 17px 0; }
+    .field > span { display: block; color: var(--muted-foreground); font-size: 12px; margin-bottom: 6px; }
+    .value { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); display: flex; justify-content: space-between; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+    .check { color: var(--primary); font-weight: 700; }
+    .grant { padding: 12px 0; border-top: 1px solid var(--border); display: flex; gap: 11px; align-items: start; }
+    .grant strong, .grant small { display: block; }
+    .grant small { color: var(--muted-foreground); }
+    .notice { background: var(--background); padding: 13px 15px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; margin-top: 17px; }
+    .notice strong { display: block; margin-bottom: 3px; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 12px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .code { padding: 17px; background: var(--background); border: 1px solid var(--border); border-radius: var(--radius); }
+    code { font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .step { display: flex; gap: 12px; margin: 18px 0; }
+    .step-number { display: grid; place-items: center; border-radius: 50%; background: var(--secondary); width: 26px; height: 26px; flex-shrink: 0; font-size: 12px; font-weight: 700; }
+    .step p { font-size: 12px; color: var(--muted-foreground); margin: 4px 0 9px; }
+    .primary { display: inline-block; padding: 10px 16px; border-radius: var(--radius); background: var(--primary); color: var(--primary-foreground); border: 0; font-weight: 650; cursor: pointer; }
+    .identity-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; }
+    .identity-strip .badge { margin-left: auto; }
+    .avatar { background: var(--secondary); width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-weight: 650; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 18px; }
+    .kpi { padding: 17px 20px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+    .kpi span, .kpi small { display: block; color: var(--muted-foreground); font-size: 11px; }
+    .kpi strong { display: block; font-size: 27px; letter-spacing: -.7px; margin: 3px 0; }
+    table { border-collapse: collapse; width: 100%; font-size: 12px; }
+    th { font-size: 10px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; text-align: left; padding: 10px 8px; background: var(--background); }
+    td { padding: 14px 8px; border-bottom: 1px solid var(--border); }
+    td small { display: block; color: var(--muted-foreground); font-size: 10px; }
+    .table-wrap { overflow-x: auto; }
+    .result { margin-top: 17px; border-left: 3px solid var(--primary); padding: 1px 0 1px 14px; font-size: 12px; }
+    .flow-entry { max-width: 700px; margin: 0 auto; text-align: center; }
+    .flow-entry .card { padding: 15px 20px; }
+    .arrow { color: var(--primary); text-align: center; font-size: 21px; line-height: 1.5; }
+    .flow-branches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .flow-branches .card { height: 100%; padding: 19px; }
+    .flow-branches p { font-size: 12px; color: var(--muted-foreground); min-height: 40px; }
+    .source { background: var(--background); border: 1px solid var(--border); padding: 10px; border-radius: var(--radius); font-size: 11px; }
+    .source code { font-size: 11px; }
+    .flow-bottom { text-align: center; margin-top: 0; padding: 18px; }
+    .legend { display: flex; justify-content: space-between; gap: 20px; padding: 18px 0 0; color: var(--muted-foreground); font-size: 11px; }
+    footer { margin-top: 22px; font-size: 11px; color: var(--muted-foreground); display: flex; justify-content: space-between; gap: 20px; }
+    @media (max-width: 1000px) { .layout { grid-template-columns: 170px minmax(0,1fr); } main { padding: 24px; } .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 700px) { aside { display: none; } .layout { display: block; } main { padding: 20px 15px; } .heading { align-items: start; flex-direction: column; } .role-control { width: 100%; } .kpis, .flow-branches { grid-template-columns: 1fr; } .ribbon, footer, .legend { flex-direction: column; } .tabs { gap: 17px; } }
+  </style>
+</head>
+<body>
+  <div class="ribbon"><span><strong>DESIGN PREVIEW</strong> · Synthetic data · No API connection</span><a href="insights-usage-mcp.md">Read the implementation plan ↗</a></div>
+  <div class="layout">
+    <aside aria-label="Illustrative application navigation">
+      <div class="brand"><span>✳</span>tokamak</div>
+      <div class="workspace"><strong>Example Studio</strong><small>Organization · 42</small></div>
+      <div class="nav-label">Workspace</div>
+      <div class="nav-item">Home</div><div class="nav-item">Analytics</div><div class="nav-item">Insights</div><div class="nav-item">People</div>
+      <div class="nav-label">Settings</div>
+      <div class="nav-item">API keys</div><div class="nav-item active">Integrations</div>
+      <p class="sidebar-note">Ask your AI client about Tokamak usage and activity, with access tied to your account.</p>
+    </aside>
+    <main>
+      <div class="breadcrumb">Settings / Integrations / Tokamak MCP</div>
+      <div class="heading">
+        <div><h1>Your Tokamak data, in your AI client.</h1><p class="muted">Connect once. Every request stays within your organization and permissions.</p></div>
+        <div class="role-control"><label for="role">Preview access as</label><select id="role"><option value="owner">Organization owner</option><option value="admin">Organization admin</option><option value="member">Member</option><option value="billing">Billing administrator</option></select></div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Design screens">
+        <button role="tab" id="tab-config" aria-controls="config" aria-selected="true" data-tab="config">01 · Configure</button>
+        <button role="tab" id="tab-data" aria-controls="data" aria-selected="false" tabindex="-1" data-tab="data">02 · Data preview</button>
+        <button role="tab" id="tab-flow" aria-controls="flow" aria-selected="false" tabindex="-1" data-tab="flow">03 · How it works</button>
+      </div>
+      <section id="config" role="tabpanel" aria-labelledby="tab-config">
+        <div class="grid">
+          <div class="card">
+            <div class="card-head"><div><div class="eyebrow">1 / Identity & access</div><h2>A connection for your account</h2></div><span class="badge">Read-only grant</span></div>
+            <div class="field"><span>Organization</span><div class="value">Example Studio <span class="badge">Bound to 42</span></div></div>
+            <div class="field"><span>Caller email · verified after sign-in</span><div class="value"><strong data-email>owner@example.test</strong><span class="check">✓</span></div></div>
+            <div class="field"><span>MCP endpoint · proposed</span><div class="value"><code>https://api.example.test/v1/mcp</code></div></div>
+            <div class="grant"><span class="check">✓</span><div><strong>Usage & analytics</strong><small id="usage-access">All members in this organization</small></div></div>
+            <div class="grant"><span class="check">✓</span><div><strong>Insights activity</strong><small id="insights-access">All members in this organization</small></div></div>
+            <div class="grant"><span class="check">✓</span><div><strong>Generated summaries · optional consent</strong><small>Cached text only; organization opt-in required</small></div></div>
+            <div class="notice"><strong>Email is checked on every request.</strong>Your sign-in proves who you are. Entering an owner's email cannot grant owner access. Reconnect to change organizations.</div>
+          </div>
+          <div class="card">
+            <div class="eyebrow">2 / Connect your client</div><h2>Sign in, then add the connector</h2><p class="muted">Stdio bridge for clients without custom HTTP headers.</p>
+            <div class="step"><span class="step-number">1</span><div><strong>Authorize Example Studio</strong><p>Login opens browser sign-in and stores credentials privately. Substitute your own verified email.</p><div class="code"><pre>tokamak mcp login --name example \
+  --api-url https://api.example.test \
+  --organization-id 42 --email YOUR_EMAIL</pre></div></div></div>
+            <div class="step"><span class="step-number">2</span><div style="width:100%"><strong>Add to a compatible client's MCP configuration</strong><p>Only the connection name appears here. No token in the file.</p><div class="code"><pre>{
+  "mcpServers": {
+    "tokamak-insights": {
+      "command": "tokamak",
+      "args": ["mcp", "serve",
+        "--name", "example"]
+    }
+  }
+}</pre></div></div></div>
+            <div class="step"><span class="step-number">3</span><div><strong>Confirm what your client can read</strong><p>Run tokamak_get_access before asking for usage or insights.</p><button class="primary" id="show-data">Preview the returned data →</button></div></div>
+            <p class="muted" style="font-size:11px;margin:0">This is a mockup. Use the implemented MCP connections page for your deployment's setup command.</p>
+          </div>
+        </div>
+      </section>
+      <section id="data" role="tabpanel" aria-labelledby="tab-data" hidden>
+        <div class="identity-strip"><span class="avatar" id="avatar">O</span><strong data-email>owner@example.test</strong><span class="muted">→ Example Studio / 42</span><span class="badge" id="scope-badge">Organization usage + insights</span></div>
+        <div class="kpis">
+          <div class="kpi"><span id="requests-label">Organization requests</span><strong id="requests">410</strong><small>Recorded inference · Oct 1–7, 2026 UTC</small></div>
+          <div class="kpi"><span>Recorded usage cost</span><strong id="cost">$4.104500</strong><small>Exact decimal · does not represent wallet debits</small></div>
+          <div class="kpi"><span>Visible insights</span><strong id="visibility">3 members</strong><small id="visibility-note">Organization permission verified</small></div>
+        </div>
+        <div class="grid">
+          <div>
+            <div class="card">
+              <div class="card-head"><div><div class="eyebrow">Returned to the AI client</div><h2 id="table-title">Members' activity</h2></div><span class="badge">Synthetic</span></div>
+              <div class="table-wrap"><table><thead><tr><th>Member</th><th>Sessions</th><th>Usage cost</th></tr></thead><tbody id="member-rows"></tbody></table></div>
+              <div class="result"><strong id="answer-title">Organization insights are available.</strong><p id="answer" style="margin:5px 0 0">The owner can list each member's sessions and read cached summaries when enabled.</p></div>
+            </div>
+            <div class="card"><h3>Understand the evidence</h3><p class="muted" style="font-size:12px">Usage cost comes from server metering. Sessions and activity may include client reports. Missing telemetry means unknown coverage.</p><div class="notice" style="margin:0">Summaries: cached only · Source watermark: unknown<br>Metered session links refresh asynchronously.</div></div>
+          </div>
+          <div class="card">
+            <div class="eyebrow">Tool call / structured result</div><h2 id="tool-title">tokamak_usage_summary</h2>
+            <p class="muted" style="font-size:12px">Every HTTP request also carries the matching email header and an MCP OAuth credential.</p>
+            <div class="code"><pre id="request-json"></pre></div>
+            <div style="margin:14px 0 8px;font-size:11px;font-weight:650">RESULT · SYNTHETIC STRUCTURED CONTENT</div>
+            <div class="code"><pre id="response-json"></pre></div>
+          </div>
+        </div>
+      </section>
+      <section id="flow" role="tabpanel" aria-labelledby="tab-flow" hidden>
+        <div class="flow-entry"><div class="card"><div class="eyebrow">Request</div><h2>Your AI client → Tokamak gateway</h2><p class="muted" style="font-size:12px;margin:0">OAuth credential + caller email on every MCP message<br>Optional stdio bridge attaches the HTTP header automatically.</p></div></div>
+        <div class="arrow" aria-hidden="true">↓</div>
+        <div class="flow-entry"><div class="card"><div class="eyebrow">Access decision</div><h2>Auth verifies identity. Each tool checks scope.</h2><p class="muted" style="font-size:12px;margin:0">Bound organization + current membership + permission + consent + feature flags<br>Members: self only · Owners/admins: organization · Billing admins: organization usage</p></div></div>
+        <div class="arrow" aria-hidden="true">↓</div>
+        <div class="flow-branches">
+          <div class="card"><div class="eyebrow">Usage</div><h2>What Tokamak metered</h2><p>Requests, tokens, exact usage costs, trends and request metadata.</p><div class="source"><strong>Normal inference → usage facts</strong><br><code>token_usage</code><br><code>token_usage_daily / _5min</code></div><div class="notice">The existing usage domain applies organization and user predicates.</div></div>
+          <div class="card"><div class="eyebrow">Insights</div><h2>Observed client activity</h2><p>Sessions, timing and client-reported activity, with coverage labels.</p><div class="source"><strong>Sanitized OTLP → session projection</strong><br><code>client_telemetry_events</code><br><code>client_sessions</code></div><div class="notice">The link job adds metered projections from usage facts, with evidence quality.</div></div>
+          <div class="card"><div class="eyebrow">Summaries · opt-in</div><h2>Previously generated text</h2><p>Session summaries and day/period digests, explicitly marked stale or pending.</p><div class="source"><strong>Existing summary processing → cache</strong><br><code>client_session_summaries</code><br><code>insights_day_digests / insights_digests</code></div><div class="notice">A new cached-only reader prevents generation or cache writes during MCP reads.</div></div>
+        </div>
+        <div class="arrow" aria-hidden="true">↓</div>
+        <div class="card flow-bottom"><h2>One scoped, structured tool response</h2><p class="muted" style="font-size:12px;margin:0">Data + server-asserted organization + effective window + source + freshness + warnings<br>The connected AI client receives authorized results and explains them to the user.</p></div>
+        <div class="legend"><span>Reported activity and metered usage remain separate.</span><span>Raw prompts, captured bodies and secrets are excluded.</span></div>
+      </section>
+      <footer><span>Design proposal · 8 October 2026 · All people and values are fictional</span><span>Read-only MCP · No deployment verified</span></footer>
+    </main>
+  </div>
+  <script>
+    const roles = {
+      owner: { email: "owner@example.test", usage: true, insights: true, avatar: "O" },
+      admin: { email: "admin@example.test", usage: true, insights: true, avatar: "A" },
+      member: { email: "member@example.test", usage: false, insights: false, avatar: "M" },
+      billing: { email: "billing@example.test", usage: true, insights: false, avatar: "B" }
+    };
+    const members = [
+      { name: "Mira · owner", email: "owner@example.test", sessions: 8, cost: "2.100000" },
+      { name: "Sam · member", email: "member@example.test", sessions: 5, cost: "1.284500" },
+      { name: "Priya · member", email: "priya@example.test", sessions: 3, cost: "0.720000" }
+    ];
+    function setText(identifier, value) { document.getElementById(identifier).textContent = value; }
+    function showTab(name) {
+      document.querySelectorAll('[role="tabpanel"]').forEach(panel => { panel.hidden = panel.id !== name; });
+      document.querySelectorAll('[role="tab"]').forEach(button => {
+        const selected = button.dataset.tab === name;
+        button.setAttribute("aria-selected", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+      });
+    }
+    function updateRole() {
+      const selected = document.getElementById("role").value;
+      const role = roles[selected];
+      const allUsage = role.usage;
+      const rows = role.insights ? members : members.filter(member => member.email === role.email);
+      document.querySelectorAll("[data-email]").forEach(element => { element.textContent = role.email; });
+      setText("usage-access", allUsage ? "All members in this organization" : "Your own usage in this organization only");
+      setText("insights-access", role.insights ? "All members in this organization" : "Your own sessions and summaries only");
+      setText("avatar", role.avatar);
+      setText("scope-badge", role.insights ? "Organization usage + insights" : allUsage ? "Organization usage · self insights" : "Self only");
+      setText("requests-label", allUsage ? "Organization requests" : "Your requests");
+      setText("requests", allUsage ? "410" : "128");
+      setText("cost", allUsage ? "$4.104500" : "$1.284500");
+      setText("visibility", role.insights ? "3 members" : "Self only");
+      setText("visibility-note", role.insights ? "Organization permission verified" : "Other members' activity is excluded");
+      setText("table-title", role.insights ? "Members' activity" : "Your activity");
+      const table = document.getElementById("member-rows");
+      table.replaceChildren();
+      for (const member of rows) {
+        const row = document.createElement("tr");
+        const identity = document.createElement("td");
+        identity.textContent = member.name;
+        const email = document.createElement("small");
+        email.textContent = member.email;
+        identity.append(email);
+        const sessions = document.createElement("td");
+        sessions.textContent = String(member.sessions);
+        const cost = document.createElement("td");
+        cost.textContent = "$" + member.cost;
+        row.append(identity, sessions, cost);
+        table.append(row);
+      }
+      if (!rows.length) {
+        const row = document.createElement("tr");
+        const empty = document.createElement("td");
+        empty.colSpan = 3;
+        empty.textContent = "No observed sessions for this account. Coverage is unknown.";
+        row.append(empty);
+        table.append(row);
+      }
+      setText("answer-title", role.insights ? "Organization insights are available." : allUsage ? "Usage delegation does not grant member insights." : "An organization-scope request would be denied.");
+      setText("answer", role.insights ? "Owners and admins can read members' sessions and cached summaries when enabled." : allUsage ? "This role can inspect organization usage. Only its own sessions and cached summaries are visible." : "The server pins every insights and usage query to your user and organization. Another email cannot widen access.");
+      const scope = allUsage ? "organization" : "self";
+      setText("request-json", JSON.stringify({ user_email: role.email, organization_id: 42, scope, start: "2026-10-01T00:00:00Z", end: "2026-10-08T00:00:00Z" }, null, 2));
+      setText("response-json", JSON.stringify({ scope: { organization_id: 42, kind: scope, ...(allUsage ? {} : { user_id: 102 }) }, data: { request_count: allUsage ? 410 : 128, estimated_cost_usd: allUsage ? "4.104500" : "1.284500" }, provenance: { source: "token_usage_and_rollups", data_through: null }, warnings: ["Usage cost is not a wallet debit."] }, null, 2));
+    }
+    const tabs = [...document.querySelectorAll("[data-tab]")];
+    tabs.forEach((button, index) => {
+      button.addEventListener("click", () => showTab(button.dataset.tab));
+      button.addEventListener("keydown", event => {
+        let next;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
+        if (event.key === "Home") next = 0;
+        if (event.key === "End") next = tabs.length - 1;
+        if (next === undefined) return;
+        event.preventDefault();
+        showTab(tabs[next].dataset.tab);
+        tabs[next].focus();
+      });
+    });
+    document.getElementById("role").addEventListener("change", updateRole);
+    document.getElementById("show-data").addEventListener("click", () => { showTab("data"); document.getElementById("tab-data").focus(); });
+    updateRole();
+  </script>
+</body>
+</html>

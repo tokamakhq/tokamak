@@ -1,0 +1,5 @@
+{
+  "TOKAMAK_BILLING_DB_SCHEMA": "tokamak_billing",
+  "TOKAMAK_BILLING_DELEGATION_JWKS_URL": "http://tokamak-gateway:80/.well-known/tokamak-authz-jwks.json",
+  "TOKAMAK_BILLING_DEPLOYMENT_BAND": "test"
+}

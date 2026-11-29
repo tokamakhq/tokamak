@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tokamakhq/tokamak/services/internal/common/config/infrastructure-config",
+  "$defs": {
+    "AuthConfig": {
+      "properties": {
+        "jwt": {
+          "$ref": "#/$defs/JWTConfig"
+        },
+        "github": {
+          "$ref": "#/$defs/GitHubOAuthConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "jwt",
+        "github"
+      ]
+    },
+    "DatabaseConfig": {
+      "properties": {
+        "postgres": {
+          "$ref": "#/$defs/PostgresConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "postgres"
+      ]
+    },
+    "JWTConfig": {
+      "properties": {
+        "signing_secret": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "access_token_ttl": {
+          "type": "string"
+        },
+        "refresh_token_ttl": {
+          "type": "string"
+        },
+        "system_admin_email": {
+          "type": "string",
+          "format": "email"
+        },
+        "oauth_redirect_uri": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signing_secret",
+        "issuer",
+        "access_token_ttl",
+        "refresh_token_ttl",
+        "oauth_redirect_uri"
+      ]
+    },
+    "GitHubOAuthConfig": {
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "client_secret": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "client_id",
+        "client_secret"
+      ]
+    },
+    "PostgresConfig": {
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "user": {
+          "type": "string"
+        },
+        "database": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "ssl_mode": {
+          "type": "string",
+          "enum": [
+            "disable",
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "max_connections": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "max_idle_conns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_open_conns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "conn_max_lifetime": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "host",
+        "port",
+        "user",
+        "database",
+        "password",
+        "ssl_mode",
+        "max_connections",
+        "max_idle_conns",
+        "max_open_conns",
+        "conn_max_lifetime"
+      ]
+    }
+  },
+  "properties": {
+    "database": {
+      "$ref": "#/$defs/DatabaseConfig"
+    },
+    "auth": {
+      "$ref": "#/$defs/AuthConfig"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "database",
+    "auth"
+  ]
+}

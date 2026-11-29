@@ -1,0 +1,10 @@
+HTTP 429
+Content-Type: application/json; charset=utf-8
+Retry-After: 17
+
+{
+  "error": "rate_limit",
+  "message": "rate_limit",
+  "retry_after_seconds": 17,
+  "retryable": true
+}

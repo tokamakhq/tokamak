@@ -1,0 +1,708 @@
+{
+  "$schema": "1.0.0",
+  "$id": "https://github.com/tokamakhq/tokamak/services/internal/common/config/config",
+  "$defs": {
+    "APIKeyConfig": {
+      "properties": {
+        "prefix": {
+          "type": "string"
+        },
+        "default_ttl": {
+          "type": "integer"
+        },
+        "max_ttl": {
+          "type": "integer"
+        },
+        "max_per_user": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "prefix",
+        "default_ttl",
+        "max_ttl",
+        "max_per_user"
+      ]
+    },
+    "AuthConfig": {
+      "properties": {
+        "jwt": {
+          "$ref": "#/$defs/JWTConfig"
+        },
+        "github": {
+          "$ref": "#/$defs/GitHubOAuthConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "jwt",
+        "github"
+      ]
+    },
+    "BatchConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeout": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "enabled",
+        "max_size",
+        "timeout"
+      ]
+    },
+    "CacheConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "redis",
+            "memory",
+            "noop"
+          ]
+        },
+        "redis": {
+          "$ref": "#/$defs/RedisCacheConfig"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemoryCacheConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "enabled",
+        "type",
+        "redis",
+        "memory"
+      ]
+    },
+    "CircuitBreakerConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "threshold": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeout": {
+          "type": "integer"
+        },
+        "max_concurrent": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "enabled",
+        "threshold",
+        "timeout",
+        "max_concurrent"
+      ]
+    },
+    "DatabaseConfig": {
+      "properties": {
+        "postgres": {
+          "$ref": "#/$defs/PostgresConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "postgres"
+      ]
+    },
+    "EmbeddingConfig": {
+      "properties": {
+        "base_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "api_key": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "integer"
+        },
+        "validate_on_startup": {
+          "type": "boolean"
+        },
+        "expected_model": {
+          "type": "string"
+        },
+        "expected_dimension": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retry": {
+          "$ref": "#/$defs/RetryConfig"
+        },
+        "cache": {
+          "$ref": "#/$defs/CacheConfig"
+        },
+        "batch": {
+          "$ref": "#/$defs/BatchConfig"
+        },
+        "circuit_breaker": {
+          "$ref": "#/$defs/CircuitBreakerConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "base_url",
+        "timeout",
+        "validate_on_startup",
+        "expected_model",
+        "expected_dimension",
+        "retry",
+        "cache",
+        "batch",
+        "circuit_breaker"
+      ]
+    },
+    "GrafanaConfig": {
+      "properties": {
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "admin_user": {
+          "type": "string"
+        },
+        "admin_password": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "port",
+        "admin_user"
+      ]
+    },
+    "InferenceConfig": {
+      "properties": {},
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "InfrastructureConfig": {
+      "properties": {
+        "database": {
+          "$ref": "#/$defs/DatabaseConfig"
+        },
+        "auth": {
+          "$ref": "#/$defs/AuthConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "database",
+        "auth"
+      ]
+    },
+    "JaegerConfig": {
+      "properties": {
+        "ui_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "ui_port"
+      ]
+    },
+    "JWTConfig": {
+      "properties": {
+        "signing_secret": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "access_token_ttl": {
+          "type": "string"
+        },
+        "refresh_token_ttl": {
+          "type": "string"
+        },
+        "system_admin_email": {
+          "type": "string",
+          "format": "email"
+        },
+        "oauth_redirect_uri": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signing_secret",
+        "issuer",
+        "access_token_ttl",
+        "refresh_token_ttl",
+        "oauth_redirect_uri"
+      ]
+    },
+    "GitHubOAuthConfig": {
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "client_secret": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "client_id",
+        "client_secret"
+      ]
+    },
+    "LLMAPIConfig": {
+      "properties": {
+        "http_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "metrics_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "log_level": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "log_format": {
+          "type": "string",
+          "enum": [
+            "json",
+            "console"
+          ]
+        },
+        "auto_migrate": {
+          "type": "boolean"
+        },
+        "api_key": {
+          "$ref": "#/$defs/APIKeyConfig"
+        },
+        "model_provider_secret": {
+          "type": "string"
+        },
+        "model_sync_enabled": {
+          "type": "boolean"
+        },
+        "model_sync_interval_minutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "media_resolve_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "media_resolve_timeout": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "http_port",
+        "metrics_port",
+        "log_level",
+        "log_format",
+        "auto_migrate",
+        "api_key",
+        "model_sync_enabled",
+        "model_sync_interval_minutes",
+        "media_resolve_url",
+        "media_resolve_timeout"
+      ]
+    },
+    "MemoryCacheConfig": {
+      "properties": {
+        "max_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ttl": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "max_size",
+        "ttl"
+      ]
+    },
+    "MemoryToolsConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "http_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "embedding": {
+          "$ref": "#/$defs/EmbeddingConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "enabled",
+        "http_port",
+        "embedding"
+      ]
+    },
+    "MetaConfig": {
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "version",
+        "environment"
+      ]
+    },
+    "MonitoringConfig": {
+      "properties": {
+        "otel": {
+          "$ref": "#/$defs/OTELConfig"
+        },
+        "prometheus": {
+          "$ref": "#/$defs/PrometheusConfig"
+        },
+        "grafana": {
+          "$ref": "#/$defs/GrafanaConfig"
+        },
+        "jaeger": {
+          "$ref": "#/$defs/JaegerConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "otel",
+        "prometheus",
+        "grafana",
+        "jaeger"
+      ]
+    },
+    "OTELConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "tracing_enabled": {
+          "type": "boolean"
+        },
+        "service_name": {
+          "type": "string"
+        },
+        "service_version": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string",
+          "format": "uri"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "sampling_rate": {
+          "type": "number",
+          "maximum": 1,
+          "minimum": 0
+        },
+        "pii_level": {
+          "type": "string",
+          "enum": [
+            "none",
+            "hashed",
+            "full"
+          ]
+        },
+        "metric_interval": {
+          "type": "string"
+        },
+        "http_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "grpc_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "enabled",
+        "tracing_enabled",
+        "service_name",
+        "service_version",
+        "endpoint",
+        "sampling_rate",
+        "pii_level",
+        "metric_interval",
+        "http_port",
+        "grpc_port"
+      ]
+    },
+    "PostgresConfig": {
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "user": {
+          "type": "string"
+        },
+        "database": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "ssl_mode": {
+          "type": "string",
+          "enum": [
+            "disable",
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "max_connections": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "max_idle_conns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_open_conns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "conn_max_lifetime": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "host",
+        "port",
+        "user",
+        "database",
+        "password",
+        "ssl_mode",
+        "max_connections",
+        "max_idle_conns",
+        "max_open_conns",
+        "conn_max_lifetime"
+      ]
+    },
+    "PrometheusConfig": {
+      "properties": {
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "port"
+      ]
+    },
+    "RedisCacheConfig": {
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "key_prefix": {
+          "type": "string"
+        },
+        "ttl": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "url",
+        "key_prefix",
+        "ttl"
+      ]
+    },
+    "ResponseAPIConfig": {
+      "properties": {
+        "http_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "log_level": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "llm_api_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "max_tool_depth": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        },
+        "tool_timeout": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "http_port",
+        "log_level",
+        "llm_api_url",
+        "max_tool_depth",
+        "tool_timeout"
+      ]
+    },
+    "RetryConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "initial_backoff": {
+          "type": "integer"
+        },
+        "max_backoff": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "enabled",
+        "max_attempts",
+        "initial_backoff",
+        "max_backoff"
+      ]
+    },
+    "ServicesConfig": {
+      "properties": {
+        "llm_api": {
+          "$ref": "#/$defs/LLMAPIConfig"
+        },
+        "response_api": {
+          "$ref": "#/$defs/ResponseAPIConfig"
+        },
+        "memory_tools": {
+          "$ref": "#/$defs/MemoryToolsConfig"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "llm_api",
+        "response_api",
+        "memory_tools"
+      ]
+    }
+  },
+  "properties": {
+    "meta": {
+      "$ref": "#/$defs/MetaConfig"
+    },
+    "infrastructure": {
+      "$ref": "#/$defs/InfrastructureConfig"
+    },
+    "services": {
+      "$ref": "#/$defs/ServicesConfig"
+    },
+    "inference": {
+      "$ref": "#/$defs/InferenceConfig"
+    },
+    "monitoring": {
+      "$ref": "#/$defs/MonitoringConfig"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "meta",
+    "infrastructure",
+    "services",
+    "inference",
+    "monitoring"
+  ],
+  "title": "Tokamak Configuration",
+  "description": "Complete configuration schema for Tokamak infrastructure and services"
+}

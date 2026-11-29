@@ -1,0 +1,69 @@
+# CI for the Rust CLI: fmt, clippy, unit/integration tests, a release build,
+# and the black-box e2e command suites against that binary. (Before the Rust
+# rewrite nothing exercised the CLI in CI — it was compile-only on release
+# tags.)
+
+name: tokamak-cli-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tokamak-cli/**"
+      - "tokamak-services/tests/e2e/cli/**"
+      - ".github/workflows/tokamak-cli-ci.yml"
+  pull_request:
+    paths:
+      - "tokamak-cli/**"
+      - "tokamak-services/tests/e2e/cli/**"
+      - ".github/workflows/tokamak-cli-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os == 'ubuntu-latest' && 'test' || 'test-windows' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tokamak-cli
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Cache cargo
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tokamak-cli/target
+          key: cli-cargo-${{ runner.os }}-${{ hashFiles('tokamak-cli/Cargo.lock', 'tokamak-cli/rust-toolchain.toml') }}
+
+      - name: rustfmt
+        run: cargo fmt --check
+
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --locked
+
+      - name: Release build
+        run: cargo build --locked --release
+
+      - name: E2E command suites (black-box)
+        if: runner.os == 'Linux'
+        working-directory: tokamak-services/tests/e2e/cli
+        env:
+          TOKAMAK_E2E_BINARY: ${{ github.workspace }}/tokamak-cli/target/release/tokamak
+          TOKAMAK_E2E_SKIP_LIVE: "1"
+        run: |
+          export TOKAMAK_E2E_CONFIG_DIR="$RUNNER_TEMP/tokamak-e2e-config"
+          bash run-tests.sh

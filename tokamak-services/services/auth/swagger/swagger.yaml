@@ -1,0 +1,1298 @@
+basePath: /
+definitions:
+  httpapi.SwaggerAPIKey:
+    properties:
+      attributed_team_id:
+        description: |-
+          AttributedTeamID is the team this key's requests attribute to right now,
+          computed on every read: default_team_id when set, else the team derived
+          from the owner's live membership for a key minted before the team
+          question (before the attribution cutoff), else absent. Equal to default_team_id
+          means fixed; present while default_team_id is absent means derived and
+          following membership changes.
+        example: 7
+        type: integer
+      billing_subject_id:
+        description: |-
+          BillingSubjectID is the payer this key spends against (`org_…`).
+          Immutable once set; absent means unbound.
+        example: org_0123456789abcdef
+        type: string
+      binding_required_after:
+        description: |-
+          BindingRequiredAfter is the configured API_KEY_BINDING_DEADLINE,
+          reported on unbound keys only and only when a deadline is configured.
+        type: string
+      binding_state:
+        description: |-
+          BindingState distinguishes "not yet" from "never, by grandfather".
+          pending_org keys cannot serve inference AT ALL (not even free models);
+          legacy_unbound keys are free-models-only.
+        enum:
+        - bound
+        - pending_org
+        - legacy_unbound
+        type: string
+      created_at:
+        type: string
+      default_team_id:
+        description: |-
+          DefaultTeamID is the team chosen at creation, immutable (000025); absent
+          when none was chosen.
+        example: 7
+        type: integer
+      disabled_at:
+        description: |-
+          DisabledAt is the reversible-disable instant; absent means enabled.
+          Distinct from revoked_at, which is terminal.
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      kind:
+        description: |-
+          Kind is the key CLASS. inference keys may call the LLM dialects;
+          management keys are control-plane only and are refused with 403 on
+          /v1/chat/completions, /v1/messages, /v1/responses and /v1/images/*.
+        enum:
+        - inference
+        - management
+        type: string
+      last_used_at:
+        type: string
+      name:
+        example: ci-key
+        type: string
+      organization_id:
+        description: |-
+          OrganizationID is the numeric RBAC/analytics scope the key is bound to
+          (0/absent when unbound). Not the payer — see billing_subject_id.
+        type: integer
+      prefix:
+        example: sk_live_abcd
+        type: string
+      provisioning_intent_id:
+        description: ProvisioningIntentID identifies the intent, for support lookups.
+        type: string
+      provisioning_state:
+        description: |-
+          ProvisioningState is the personal-org provisioning state this key waits
+          on; absent when it is not waiting on one.
+        enum:
+        - REQUESTED
+        - PROVISIONED_CORE
+        - PROVISIONED_BOTH
+        - ACTIVE
+        - BLOCKED
+        - FAILED
+        - ABANDONED
+        type: string
+      revoked_at:
+        type: string
+      status:
+        enum:
+        - active
+        - disabled
+        - expired
+        - revoked
+        type: string
+      unbound:
+        description: Unbound is true when the key has no payer.
+        type: boolean
+    type: object
+  httpapi.SwaggerAgentAssignments:
+    properties:
+      agents:
+        items:
+          $ref: '#/definitions/httpapi.SwaggerAgentGroup'
+        type: array
+      can_view_identities:
+        description: |-
+          CanViewIdentities is true when keys carries every key with its owner
+          (org.admin); otherwise only the caller's own keys are named and the
+          per-agent counts stand alone.
+        type: boolean
+      catalog:
+        example:
+        - claude_code
+        - codex
+        - opencode
+        - custom
+        items:
+          type: string
+        type: array
+      historical:
+        items:
+          $ref: '#/definitions/httpapi.SwaggerAgentHistorical'
+        type: array
+      organization_id:
+        type: integer
+      scope:
+        enum:
+        - me
+        - org
+        type: string
+      unassigned:
+        $ref: '#/definitions/httpapi.SwaggerAgentGroup'
+    type: object
+  httpapi.SwaggerAgentGroup:
+    properties:
+      agent_id:
+        description: AgentID is the stable grouping identity; empty for the Unassigned
+          group.
+        example: claude_code
+        type: string
+      agent_type:
+        example: claude_code
+        type: string
+      disabled_keys:
+        type: integer
+      expired_keys:
+        type: integer
+      inactive_keys_omitted:
+        type: integer
+      keys:
+        description: |-
+          Keys lists the identities the caller may see: active keys first (by
+          name, at most 100), then — only with include_inactive=true — inactive
+          keys, most recently inactivated first (at most 100).
+        items:
+          $ref: '#/definitions/httpapi.SwaggerAgentKey'
+        type: array
+      keys_omitted:
+        description: |-
+          KeysOmitted is how many active visible keys the cap left out;
+          InactiveKeysOmitted how many inactive visible keys are not listed (all
+          of them unless include_inactive was requested).
+        type: integer
+      label:
+        example: Claude Code
+        type: string
+      linked_keys:
+        description: |-
+          LinkedKeys counts ACTIVE keys (able to call); the next three count the
+          rest, so the four sum to the whole assignment.
+        type: integer
+      linked_owners:
+        description: LinkedOwners counts distinct owners of the active keys.
+        type: integer
+      revoked_keys:
+        type: integer
+    type: object
+  httpapi.SwaggerAgentHistorical:
+    properties:
+      agent_id:
+        type: string
+      agent_type:
+        type: string
+      label:
+        type: string
+      last_assigned_at:
+        example: "2026-09-01T00:00:00Z"
+        type: string
+    type: object
+  httpapi.SwaggerAgentKey:
+    properties:
+      agent_revision:
+        type: integer
+      default_team_id:
+        type: integer
+      id:
+        type: string
+      is_system:
+        type: boolean
+      kind:
+        enum:
+        - inference
+        - management
+        type: string
+      name:
+        example: ci-key
+        type: string
+      own:
+        type: boolean
+      owner_email:
+        type: string
+      owner_name:
+        type: string
+      owner_user_id:
+        type: integer
+      status:
+        enum:
+        - active
+        - expired
+        - disabled
+        - revoked
+        type: string
+    type: object
+  httpapi.SwaggerAuthorizeRequest:
+    properties:
+      method:
+        example: POST
+        type: string
+      organization_id:
+        type: integer
+      path:
+        example: /v1/admin/active-org/usage
+        type: string
+      permission:
+        example: org.admin
+        type: string
+      scope_id:
+        type: integer
+      scope_kind:
+        enum:
+        - platform
+        - org
+        - team
+        type: string
+      service:
+        enum:
+        - core
+        - ads
+        - auth
+        type: string
+    type: object
+  httpapi.SwaggerAuthorizeResponse:
+    properties:
+      allowed:
+        type: boolean
+      organization_id:
+        type: integer
+      snapshot_version:
+        type: integer
+    type: object
+  httpapi.SwaggerBindAPIKeyRequest:
+    properties:
+      organization_id:
+        description: |-
+          OrganizationID is the org to bind to. The caller must be an active
+          member of it. Binding an already-bound key is refused with 409.
+        example: 42
+        type: integer
+    type: object
+  httpapi.SwaggerCLISessionApproveRequest:
+    properties:
+      approve:
+        example: true
+        type: boolean
+      user_code:
+        example: ABCD-2345
+        type: string
+    type: object
+  httpapi.SwaggerCLISessionClaimRequest:
+    properties:
+      code_verifier:
+        example: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+        type: string
+      session_id:
+        example: 7b1c8f8e-1111-2222-3333-444455556666
+        type: string
+    type: object
+  httpapi.SwaggerCLISessionClaimResponse:
+    properties:
+      interval:
+        example: 5
+        type: integer
+      status:
+        example: pending
+        type: string
+    type: object
+  httpapi.SwaggerCLISessionCreateRequest:
+    properties:
+      client_name:
+        example: laptop (tokamak 2.5.0)
+        type: string
+      code_challenge:
+        example: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        type: string
+    type: object
+  httpapi.SwaggerCLISessionCreateResponse:
+    properties:
+      expires_in:
+        example: 600
+        type: integer
+      interval:
+        example: 5
+        type: integer
+      session_id:
+        example: 7b1c8f8e-1111-2222-3333-444455556666
+        type: string
+      user_code:
+        example: ABCD-2345
+        type: string
+    type: object
+  httpapi.SwaggerCreateAPIKey:
+    properties:
+      key:
+        $ref: '#/definitions/httpapi.SwaggerAPIKey'
+      token:
+        description: Token is returned exactly once; the caller must persist it.
+        example: sk_live_...
+        type: string
+    type: object
+  httpapi.SwaggerCreateAPIKeyRequest:
+    properties:
+      agent_label:
+        example: Support assistant
+        type: string
+      agent_type:
+        description: |-
+          AgentType is the optional manual agent classification (agent_label
+          accompanies only "custom"). It grants nothing and can be changed later.
+        enum:
+        - claude_code
+        - codex
+        - opencode
+        - custom
+        type: string
+      default_team_id:
+        description: |-
+          DefaultTeamID attributes the key's requests to one of the caller's teams
+          in the bound organization. Requires an explicit organization_id and an
+          inference key; a team the caller is not on is refused 403
+          default_team_unavailable. Immutable once minted. Omit for no attribution.
+        example: 7
+        type: integer
+      expires_in:
+        example: 720h
+        type: string
+      kind:
+        description: Kind is the key class. Omitted defaults to "inference".
+        enum:
+        - inference
+        - management
+        type: string
+      name:
+        example: ci-key
+        type: string
+      organization_id:
+        description: |-
+          OrganizationID names the org to bind the key to. Omit it and the binding
+          is resolved server-side (active org, else sole org, else a personal-org
+          provisioning intent). A caller in several orgs with none active gets 400
+          organization_required rather than a guessed payer.
+        example: 42
+        type: integer
+    type: object
+  httpapi.SwaggerError:
+    properties:
+      error:
+        example: invalid credentials
+        type: string
+    type: object
+  httpapi.SwaggerIdentity:
+    properties:
+      active_organization_id:
+        type: integer
+      api_key_id:
+        description: |-
+          APIKeyID is the canonical api_keys id (UUID) when the caller
+          authenticated with an API key; absent otherwise. The gateway mints it
+          into the delegation JWT as tokamak.principal.api_key_id.
+        type: string
+      auth_method:
+        enum:
+        - jwt
+        - api_key
+        - service
+        type: string
+      billing_subject_id:
+        description: |-
+          BillingSubjectID is the canonical billing subject (`org_…`, the core
+          organizations.public_id) that PAYS for requests made with this
+          credential. Absent means the principal is unbound and is therefore
+          free-models-only. It is NOT interchangeable with organization_id: that
+          one is a numeric RBAC/analytics scope and, for an API key, can resolve
+          to an org the key does not bill.
+        example: org_0123456789abcdef
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      key_class:
+        description: |-
+          KeyClass mirrors the key's kind for API-key callers; absent for every
+          other credential shape. The gateway enforces class routing on it.
+        enum:
+        - inference
+        - management
+        type: string
+      organization_id:
+        type: integer
+      rbac_version:
+        type: integer
+      roles:
+        items:
+          type: string
+        type: array
+      subject:
+        type: string
+    type: object
+  httpapi.SwaggerLoginRequest:
+    properties:
+      email:
+        example: alice@corp.test
+        type: string
+    type: object
+  httpapi.SwaggerLoginResponse:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        example: 3600
+        type: integer
+      refresh_token:
+        type: string
+    type: object
+  httpapi.SwaggerRBACAssignment:
+    properties:
+      id:
+        type: string
+      principal_id:
+        type: integer
+      role:
+        example: team.admin
+        type: string
+      scope_id:
+        type: integer
+      scope_kind:
+        type: string
+    type: object
+  httpapi.SwaggerRefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    type: object
+  httpapi.SwaggerServiceToken:
+    properties:
+      audience:
+        example: tokamak-core
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      issued_at:
+        type: string
+      scopes:
+        items:
+          type: string
+        type: array
+    type: object
+  httpapi.SwaggerSetAPIKeyAgentRequest:
+    properties:
+      agent_label:
+        description: |-
+          AgentLabel names a custom agent (1-60 printable characters). Only with
+          agent_type custom; refused on a built-in type.
+        example: Support assistant
+        type: string
+      agent_type:
+        description: |-
+          AgentType is the manual classification: claude_code | codex | opencode |
+          custom. Empty clears the assignment (Unassigned).
+        enum:
+        - claude_code
+        - codex
+        - opencode
+        - custom
+        example: custom
+        type: string
+      expected_revision:
+        description: |-
+          ExpectedRevision is the agent_revision the client read. Required; a
+          value behind the current one is refused with 409 agent_revision_stale.
+        example: 0
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact:
+    name: Tokamak
+    url: https://example.com
+  description: Identity, sessions, tokens, API keys, service tokens, RBAC.
+  termsOfService: https://example.com/terms
+  title: Tokamak Auth API
+  version: "1.0"
+paths:
+  /api/auth/api-keys:
+    get:
+      description: 'Without ids: the caller''s inventory (system keys only with include_system=true).
+        With ids: just the named keys, system keys included, ids the caller does not
+        own omitted — at most 200 per request.'
+      parameters:
+      - description: include system keys in the inventory listing
+        in: query
+        name: include_system
+        type: boolean
+      - description: comma-separated key ids to return by name (max 200; system keys
+          included)
+        in: query
+        name: ids
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/httpapi.SwaggerAPIKey'
+            type: array
+        "400":
+          description: ids malformed or more than 200
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: List API keys for the calling principal
+      tags:
+      - auth
+    post:
+      consumes:
+      - application/json
+      description: Issues a new sk_* token bound to the calling principal. The token
+        is returned exactly once.
+      parameters:
+      - description: create payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerCreateAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerCreateAPIKey'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Create an API key
+      tags:
+      - auth
+  /api/auth/api-keys/{id}:
+    delete:
+      description: Revocation is TERMINAL. To deactivate a key reversibly, use the
+        disable endpoint instead. Pass ?permanent=true to hard-delete an already-revoked
+        key.
+      parameters:
+      - description: api key id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Revoke an API key
+      tags:
+      - auth
+    get:
+      description: Returns the key's class (kind) and lifecycle state, including the
+        reversible disabled_at.
+      parameters:
+      - description: api key id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAPIKey'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Get one of the caller's API keys
+      tags:
+      - auth
+  /api/auth/api-keys/{id}/agent:
+    put:
+      consumes:
+      - application/json
+      description: Owner-only, classification-only edit. Changes agent_type/agent_label
+        and bumps agent_revision; payer, class, team binding, disabled/revoked state
+        and permissions are untouched, and a revoked key is refused (409). Requires
+        the agent_revision the client read as expected_revision; a stale value is
+        refused with 409 agent_revision_stale. Management-class keys are refused (400
+        agent_not_applicable); a grandfathered unbound key must be bound first (409
+        api_key_binding_required). The new assignment applies to requests admitted
+        after the write — history keeps the revision it observed.
+      parameters:
+      - description: api key id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: classification
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerSetAPIKeyAgentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAPIKey'
+        "400":
+          description: invalid agent_type/agent_label, missing expected_revision,
+            or agent_not_applicable
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "409":
+          description: agent_revision_stale, key is revoked, api_key_binding_required,
+            or modified concurrently
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Set or clear an API key's manual agent classification
+      tags:
+      - auth
+  /api/auth/api-keys/{id}/bind:
+    post:
+      consumes:
+      - application/json
+      description: 'The single seam through which a GRANDFATHERED key (one that predates
+        the mandatory org binding) acquires a payer. Not a move operation: an already-bound
+        key is refused with 409 binding_immutable, because moving a key between orgs
+        is revoke-and-recreate. The caller must be an active member of the target
+        org. Until an unbound key is bound, changing any of its other properties is
+        refused with 409 api_key_binding_required.'
+      parameters:
+      - description: api key id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: target organization
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerBindAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAPIKey'
+        "400":
+          description: organization_id is required
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "403":
+          description: caller is not an active member of the organization
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "409":
+          description: binding_immutable, key is revoked, or modified concurrently
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "503":
+          description: org_provisioning_pending, or the organization is not yet mirrored
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Bind an unbound API key to an organization
+      tags:
+      - auth
+  /api/auth/api-keys/{id}/disable:
+    post:
+      description: 'Deactivates the key without revoking it: every credential-resolution
+        path refuses it exactly like a revoked or expired key, and a refused attempt
+        does not update last_used_at. Idempotent — disabling an already-disabled key
+        succeeds and preserves the original disabled_at. A revoked key cannot be disabled
+        (409).'
+      parameters:
+      - description: api key id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAPIKey'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "409":
+          description: key is revoked (terminal), or was modified concurrently
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "503":
+          description: api key service unavailable
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Disable an API key (reversible)
+      tags:
+      - auth
+  /api/auth/api-keys/{id}/enable:
+    post:
+      description: Clears disabled_at so the key resolves again. Idempotent on an
+        already-enabled key. A REVOKED key can never be re-enabled (409) — revocation
+        is terminal.
+      parameters:
+      - description: api key id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAPIKey'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "409":
+          description: key is revoked (terminal), or was modified concurrently
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "503":
+          description: api key service unavailable
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Re-enable a disabled API key
+      tags:
+      - auth
+  /api/auth/api-keys/agents:
+    get:
+      description: Sanitized projection for the Agents page. scope=me lists the caller's
+        own keys grouped by agent. scope=org requires org.usage_limits.manage in the
+        active organization and returns per-agent key counts by status (linked_keys
+        = active; expired_keys, disabled_keys, revoked_keys), active-key owner counts,
+        historical (retired) agent identities, and the caller's own keys; every key
+        with its owner identity is included only for org.admin. Each group lists at
+        most 100 active keys (keys_omitted reports the rest); expired, disabled and
+        revoked keys are listed only with include_inactive=true, again capped at 100
+        (inactive_keys_omitted). Never returns a secret, hash, prefix or suffix.
+      parameters:
+      - description: me (default) or org
+        in: query
+        name: scope
+        type: string
+      - description: also list the caller-visible expired, disabled and revoked keys
+          of each group (capped at 100)
+        in: query
+        name: include_inactive
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAgentAssignments'
+        "400":
+          description: no active organization, or an unknown scope
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "403":
+          description: organization usage access is required
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Key-to-agent assignments in the active organization
+      tags:
+      - auth
+  /api/auth/authorize:
+    post:
+      consumes:
+      - application/json
+      description: The gateway calls this BEFORE minting a delegation JWT to a downstream
+        service. Returns allowed=true on success along with the RBAC snapshot version
+        so the downstream can include it in tokens.
+      parameters:
+      - description: authorization request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerAuthorizeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAuthorizeResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "403":
+          description: permission denied
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Authorize a route + scope + permission
+      tags:
+      - auth
+  /api/auth/cli/sessions:
+    post:
+      consumes:
+      - application/json
+      description: '`tokamak auth` opens a pending session carrying a PKCE S256 challenge
+        and shows the returned user_code. Public and rate-limited per IP: the CLI
+        holds no credential yet.'
+      parameters:
+      - description: session payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerCLISessionCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerCLISessionCreateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      summary: Open a CLI browser-approval login session
+      tags:
+      - auth
+  /api/auth/cli/sessions/approve:
+    post:
+      consumes:
+      - application/json
+      description: Settles a pending session on behalf of the authenticated browser
+        user. Approval lets the CLI's next poll mint a floating sk_live_* API key
+        for that user.
+      parameters:
+      - description: decision payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerCLISessionApproveRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Approve or deny a CLI login request
+      tags:
+      - auth
+  /api/auth/cli/sessions/lookup:
+    get:
+      description: Returns the pending session behind a user_code so the browser can
+        show what is being approved. Settled or expired codes read as 404.
+      parameters:
+      - description: human approval code (ABCD-2345)
+        in: query
+        name: user_code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Resolve a CLI login code for the approve page
+      tags:
+      - auth
+  /api/auth/cli/sessions/token:
+    post:
+      consumes:
+      - application/json
+      description: The CLI reveals its PKCE verifier; on an approved session the service
+        atomically burns the session and returns the minted API key exactly once.
+        Unknown, expired, and already-claimed sessions all read as status "expired".
+      parameters:
+      - description: claim payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerCLISessionClaimRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerCLISessionClaimResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      summary: Poll a CLI login session for its outcome
+      tags:
+      - auth
+  /api/auth/logout:
+    post:
+      description: Marks the current refresh token as revoked. Access tokens age out
+        naturally (1h TTL).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+      security:
+      - BearerAuth: []
+      summary: Revoke a session
+      tags:
+      - auth
+  /api/auth/preview-login:
+    post:
+      consumes:
+      - application/json
+      description: Issues an access + refresh token for development. Production logins
+        use the Keycloak OIDC flow handled by the upstream IdP; this route exists
+        only when PREVIEW_AUTH_MODE=oauth.
+      parameters:
+      - description: login payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerLoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerLoginResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      summary: Preview-mode login
+      tags:
+      - auth
+  /api/auth/rbac/assignments:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/httpapi.SwaggerRBACAssignment'
+            type: array
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: List RBAC assignments
+      tags:
+      - rbac
+    post:
+      consumes:
+      - application/json
+      description: Owner-floor protected — if the assignment would orphan a scope,
+        returns 409.
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerRBACAssignment'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "409":
+          description: owner floor violation
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Assign a role at a scope
+      tags:
+      - rbac
+  /api/auth/rbac/assignments/{id}:
+    delete:
+      description: Refuses to drop the last Owner at any scope (409).
+      parameters:
+      - description: assignment id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "409":
+          description: owner floor violation
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Revoke an RBAC assignment
+      tags:
+      - rbac
+  /api/auth/refresh-token:
+    post:
+      consumes:
+      - application/json
+      description: Exchange a refresh token for a fresh access + refresh pair. Rotates
+        the refresh token (one-time-use).
+      parameters:
+      - description: refresh payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerRefreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerLoginResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      summary: Refresh access token
+      tags:
+      - auth
+  /api/auth/service-tokens:
+    post:
+      consumes:
+      - application/json
+      description: Mints an svc_* token for a specific downstream audience. Platform-admin
+        only. Used by RCS providers and other server-to-server callers.
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerServiceToken'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Issue a service token
+      tags:
+      - auth
+  /api/auth/service-tokens/validate:
+    post:
+      consumes:
+      - application/json
+      description: Inbound service-token verification used by RCS-monitoring and other
+        peer services to check svc_* credentials they receive at the network edge.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerIdentity'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      summary: Validate a service token
+      tags:
+      - auth
+  /api/auth/validate-api-key:
+    post:
+      consumes:
+      - application/json
+      description: Lookup an `sk_*` key against the database and return the bound
+        principal. Used by internal callers; client code should rely on the Bearer-Auth
+        flow instead.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerIdentity'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      summary: Validate an API key
+      tags:
+      - auth
+  /healthz:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+      summary: Liveness probe
+      tags:
+      - ops
+  /readyz:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      summary: Readiness probe
+      tags:
+      - ops
+  /v1/me/identity:
+    get:
+      description: Returns the caller's identity. Used by the gateway to terminate
+        auth before minting delegation JWTs. Accepts JWT (Keycloak RS256 or self-signed
+        HS256) or API key (sk_*).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerIdentity'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Resolve the calling principal
+      tags:
+      - auth
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Caller credential (JWT, API key, or self-signed). Validation runs
+      in this service.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

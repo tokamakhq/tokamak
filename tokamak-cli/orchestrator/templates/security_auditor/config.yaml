@@ -1,0 +1,8 @@
+permissions:
+  can_run_commands: true
+
+tools_to_run:
+  - "grep -r 'eval\\|exec\\|system\\|shell' --include='*.py' --include='*.js' --include='*.ts'"
+  - "grep -rn 'password\\|secret\\|api_key\\|token' --include='*.py' --include='*.js' --include='*.ts' --include='*.yaml' --include='*.yml' --include='*.json'"
+
+expects_verdict: true

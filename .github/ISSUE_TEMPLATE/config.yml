@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/tokamakhq/tokamak/security/advisories/new
+    about: Private reporting. Please do not open a public issue for security problems.
+  - name: Documentation
+    url: https://github.com/tokamakhq/tokamak/tree/main/tokamak-docs/content/docs
+    about: Guides and API reference live in the repository.

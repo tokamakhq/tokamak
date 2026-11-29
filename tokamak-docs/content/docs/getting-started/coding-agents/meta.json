@@ -1,0 +1,4 @@
+{
+  "title": "Coding Agents",
+  "pages": ["index", "setup", "claude-code", "claude-cowork", "codex", "codex-app", "opencode", "deepseek-harness", "copilot", "droid", "oh-my-pi", "jan-agent", "pi", "troubleshooting"]
+}

@@ -1,0 +1,60 @@
+[package]
+name = "tokamak-cli"
+# Baseline version for dev builds. Release builds override it via the
+# TOKAMAK_CLI_VERSION env var read by build.rs (stamped from the git tag by
+# the release workflows), the successor to inject-build-info.ts.
+version = "2.6.0"
+edition = "2021"
+description = "Tokamak CLI — auth, usage, and agent launchers for the Tokamak AI API router"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "tokamak"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["string"] }
+clap_complete = "4.5"
+ureq = { version = "2.12", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+jsonc-parser = { version = "0.33.1", features = ["serde"] }
+indexmap = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha2 = "0.10"
+rand = "0.8"
+fs2 = "0.4"
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+url = "2.5"
+base64 = "0.22"
+crossterm = "0.28"
+tempfile = "3"
+toml_edit = { version = "0.22", features = ["serde"] }
+# Orchestrator config (config.yaml, template config.yaml). serde_yaml is
+# archived upstream but remains the ecosystem-standard YAML implementation;
+# its replacement forks have weaker provenance.
+serde_yaml = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Small static-friendly release binaries (~4–8 MB vs Bun's ~100 MB). The
+# manifest chunking in the release workflows handles any chunk count, so the
+# drop from 5–6 chunks to 1 is transparent to old installers and updaters.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Standalone project — keep it out of any future root cargo workspace, the
+# same way the package sits outside the pnpm workspace.
+[workspace]

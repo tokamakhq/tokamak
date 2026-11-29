@@ -1,0 +1,53 @@
+name: client-upstream-watch
+
+# Weekly check that the coding clients Tokamak launches have not moved past
+# the versions their launchers were reviewed against
+# (tokamak-cli/src/launch/client_versions.rs). Claude Code is pinned and
+# reconciled; Codex CLI installs at its reviewed version only when missing,
+# and the Codex and Claude desktop apps update themselves, so drift is otherwise noticed only when something breaks.
+#
+# Reads public feeds only, writes nothing to the repository, and keeps ONE open
+# tracking issue up to date instead of filing a new one each week. A feed that
+# cannot be read is reported as such, never as "no drift".
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: client-upstream-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: compare upstream releases with the reviewed versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # one tracking issue, created or updated
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Compare
+        id: compare
+        run: python3 scripts/client-upstream-watch.py --report "${RUNNER_TEMP}/client-drift.md"
+
+      - name: Open or update the tracking issue
+        if: steps.compare.outputs.drift == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ runner.temp }}/client-drift.md
+          TITLE: "Coding-client drift: upstream moved past the reviewed versions"
+        run: |
+          existing="$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')"
+          if [ -n "${existing}" ]; then
+            gh issue edit "${existing}" --body-file "${REPORT}"
+            echo "Updated #${existing}"
+          else
+            gh issue create --title "${TITLE}" --body-file "${REPORT}"
+          fi

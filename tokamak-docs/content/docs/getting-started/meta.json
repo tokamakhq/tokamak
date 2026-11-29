@@ -1,0 +1,26 @@
+{
+  "title": "Docs",
+  "root": true,
+  "pages": [
+    "introduction",
+    "quick-start",
+    "workspace",
+    "organizations-and-teams",
+    "single-sign-on",
+    "agents",
+    "budgets-and-limits",
+    "usage-and-spending",
+    "tags",
+    "auto-routing",
+    "bring-your-own-key",
+    "insights",
+    "insights-mcp",
+    "data-capture",
+    "guardrails",
+    "monthly-reports",
+    "credits-and-billing",
+    "customer-faq",
+    "core-concepts",
+    "coding-agents"
+  ]
+}

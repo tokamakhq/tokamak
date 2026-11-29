@@ -1,0 +1,72 @@
+# Core infrastructure services
+# PostgreSQL
+
+volumes:
+  api-db-data:
+  redis-data:
+
+networks:
+  default:
+    # Pinned so a stack started with a different project name still shares one
+    # network. Set TOKAMAK_NETWORK_NAME to run a second, isolated stack: two
+    # projects on one network hijack each other's `api-db` alias.
+    name: ${TOKAMAK_NETWORK_NAME:-tokamak_default}
+
+services:
+  # PostgreSQL database for Tokamak gateway/core
+  api-db:
+    image: postgres:18
+    restart: unless-stopped
+    # Resolve the same explicit inputs used by service DSN interpolation.
+    # Backend credentials are never injected into the database container.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tokamak}
+      POSTGRES_DB: ${POSTGRES_DB:-tokamak}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tokamak}
+    # Loopback only: host tools keep localhost:5432, other machines cannot
+    # reach the database. Widen POSTGRES_BIND_ADDR only on an isolated network
+    # and never with the local default credentials.
+    ports:
+      # POSTGRES_HOST_PORT moves only the published side. POSTGRES_PORT is also
+      # the port inside the service DSNs, so changing it breaks auth and core.
+      - "${POSTGRES_BIND_ADDR:-127.0.0.1}:${POSTGRES_HOST_PORT:-${POSTGRES_PORT:-5432}}:5432"
+    volumes:
+      - api-db-data:/var/lib/postgresql
+      - ./init-db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    profiles: ["infra", "api", "full"]
+
+  # Redis cache for the centralized RBAC snapshot cache (and any other
+  # in-process cache that wants to ride this connection — see
+  # rbaccache.NewRBACCache and trustplanecache.NewNavCache). Connection
+  # URL is exposed as REDIS_URL / RBAC_CACHE_REDIS_URL so apps default
+  # to Redis only when explicitly opted in (memory remains the dev
+  # default to avoid coupling local CLIs to a running container).
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # REDIS_PASSWORD, when set, is required by the server (requirepass) and is
+    # the same variable core's Redis client reads. Redis rewrites its process
+    # title, so the argument is not visible in host process listings. The
+    # wrapper hands off to the image entrypoint with redis-server first, so its
+    # /data ownership fix, umask and drop to the redis user still run.
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command: ["sh", "-c", 'exec /usr/local/bin/docker-entrypoint.sh redis-server --appendonly yes --save 60 1000 $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}']
+    # Loopback only, as for api-db; widen REDIS_BIND_ADDR only with a password
+    # on an isolated network.
+    ports:
+      - "${REDIS_BIND_ADDR:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      # The password reaches redis-cli through REDISCLI_AUTH, never argv.
+      test: ["CMD-SHELL", 'if [ -n "$$REDIS_PASSWORD" ]; then export REDISCLI_AUTH="$$REDIS_PASSWORD"; fi; redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    profiles: ["infra", "api", "full"]

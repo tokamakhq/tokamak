@@ -1,0 +1,4 @@
+{
+  "title": "API Guides",
+  "pages": ["quickstart", "authentication", "streaming", "media-management", "observability"]
+}

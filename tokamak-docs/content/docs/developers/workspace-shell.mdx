@@ -1,0 +1,36 @@
+---
+title: API configuration
+description: Configure a client with the Tokamak base URL, key and model.
+---
+
+Most integrations need three settings:
+
+| Setting | Value |
+| --- | --- |
+| API base URL | `https://api.tokamak.sh/v1` |
+| API key | Your Tokamak inference key |
+| Model | An exact ID from `GET /v1/models` |
+
+A client may append `/v1` itself. Check its base-URL setting so the final request path contains `/v1` only once.
+
+## Environment variables
+
+The [Quickstart](/developers/developer-guide/quickstart) examples use:
+
+- `TOKAMAK_API_KEY` for the secret.
+- `TOKAMAK_MODEL` for the selected model.
+- `TOKAMAK_BASE_URL` for an optional alternative API base URL.
+
+For a self-hosted deployment use your own gateway's `/v1` URL. A localhost documentation URL serves docs, not model requests.
+
+## Existing clients
+
+Choose the endpoint your client and model support: Chat Completions, Responses or Anthropic Messages. Changing a base URL does not convert between these formats.
+
+For supported coding clients, use the [coding-agent guides](/getting-started/coding-agents).
+
+## Organization
+
+Create the key in the organization that should own the integration. Switching the organization selected in the browser does not move an existing key.
+
+See [Authentication](/developers/developer-guide/authentication), [Models](/developers/api-reference/models) and [API overview](/developers) to continue.

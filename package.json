@@ -1,0 +1,23 @@
+{
+  "name": "tokamak",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "description": "Tokamak — services, web, docs, and CLI",
+  "private": true,
+  "packageManager": "pnpm@10.30.2",
+  "scripts": {
+    "storybook": "pnpm --filter @tokamak/ui run storybook",
+    "build-storybook": "pnpm --filter @tokamak/ui run build-storybook"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "workspaces": {
+    "packages": [
+      "tokamak-web",
+      "tokamak-docs",
+      "packages/*"
+    ]
+  }
+}

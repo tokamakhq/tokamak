@@ -1,0 +1,56 @@
+name: Configuration contract
+on:
+  pull_request:
+    paths:
+      - 'scripts/configuration/**'
+      - 'tokamak-services/**'
+      - 'infra/docker/tokamak/**'
+      - '.github/workflows/configuration-contract.yml'
+permissions:
+  contents: read
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: configuration_test
+          POSTGRES_DB: configuration_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: tokamak-services/services/core/go.mod
+          cache-dependency-path: tokamak-services/services/*/go.sum
+      - name: Generated catalog and safe mapping tests
+        run: |
+          python3 -m pip install -r scripts/configuration/requirements.txt
+          python3 scripts/configuration/catalog.py --check --base-ref origin/main
+          python3 -m unittest discover -s scripts/configuration -p 'test_*.py'
+      - name: Render local Compose with synthetic settings
+        run: |
+          go -C tokamak-services/services/contract build -o "$RUNNER_TEMP/configcheck" ./cmd/configcheck
+          python3 scripts/configuration/check_compose.py --validator "$RUNNER_TEMP/configcheck"
+      - name: Startup and encryption compatibility
+        run: go -C tokamak-services/services/contract test ./configenv ./utils/crypto
+      - name: Isolated configuration retirement and rekey transactions
+        env:
+          CONFIGURATION_TEST_DATABASE_URL: postgres://configuration_test@localhost:5432/configuration_test?sslmode=disable
+        run: >-
+          go -C tokamak-services/services/core test -count=1
+          ./cmd/provider-rekey
+          ./internal/domain/adminconfig
+          ./internal/infra/providerrekey
+          ./internal/infra/database/repository/adminconfigrepo

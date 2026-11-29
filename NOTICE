@@ -1,0 +1,21 @@
+Tokamak
+Copyright 2026 Tokamak contributors
+
+This product includes software developed by the Tokamak project
+(https://github.com/tokamakhq/tokamak).
+
+Third-party components keep their own licences. The gitleaks rule set vendored
+under scripts/security and tokamak-services/services/core (guardrail rules) is
+MIT licensed; see the GITLEAKS_LICENSE files next to it.
+
+Third-party marks and artwork
+
+Product and brand names and logos shown in the documentation and the apps
+(for example Claude, OpenAI, opencode, Pi, OpenClaw and Amp) are trademarks of
+their respective owners. They are used only to identify the integrations
+Tokamak supports and do not imply endorsement.
+
+The four icons in tokamak-docs/public/images named "*--Streamline-Pixel.svg"
+are from the Streamline "Pixel" free icon set by Streamline
+(https://www.streamlinehq.com), licensed under Creative Commons Attribution 4.0
+International (https://creativecommons.org/licenses/by/4.0/).

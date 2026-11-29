@@ -1,0 +1,32 @@
+ARG VERSION_TAG=dev
+
+# Builder pinned by tag and multi-arch index digest to a supported, patched Go
+# release. Keep it equal to the `toolchain` line of the module go.mod files and
+# move both together (docs/reviews/go-rust-dependency-audit-2026-10-15.md).
+FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS builder
+ARG VERSION_TAG
+ENV GOWORK=off
+
+WORKDIR /src/services
+COPY tokamak-services/services/contract ./contract
+COPY tokamak-services/services/auth ./auth
+RUN cd auth && go mod download
+
+RUN cd auth && CGO_ENABLED=0 GOOS=linux go build \
+    -o /out/auth ./cmd/auth
+
+FROM debian:bookworm-slim
+ARG TOKAMAK_SETTINGS_PROFILE=
+ARG VERSION_TAG
+ENV TOKAMAK_SETTINGS_PROFILE=${TOKAMAK_SETTINGS_PROFILE}
+ENV TOKAMAK_IMAGE_VERSION=${VERSION_TAG}
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl && \
+    rm -rf /var/lib/apt/lists/*
+RUN useradd --system --home /app --no-create-home --uid 10001 appuser
+WORKDIR /app
+RUN mkdir -p /app/.cache && chown appuser:appuser /app/.cache
+COPY --from=builder /out/auth /app/auth
+USER appuser
+ENTRYPOINT ["/app/auth"]

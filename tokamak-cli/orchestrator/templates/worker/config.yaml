@@ -1,0 +1,3 @@
+permissions:
+  can_run_commands: true
+  can_install_tools: true

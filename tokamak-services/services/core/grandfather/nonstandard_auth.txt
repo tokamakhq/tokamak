@@ -1,0 +1,15 @@
+# Routes whose nonstandard authentication still runs inside core handlers
+# rather than in gateway middleware. Plan §5.5 lists the migration target
+# for each row (Webhook HMAC, Slack signature, webhook token, query token,
+# public-id, OTLP API key).
+#
+# This list is monotone-shrinking. Each entry must be removed once the
+# corresponding gateway middleware terminates the auth, the in-handler
+# verification is deleted, and the manifest's AuthzKind is flipped from
+# AuthzNone to the matching kind.
+#
+# Format: one route per line, "<METHOD> <path>  # current → target"
+#
+# When this file is empty, "no nonstandard auth in core" becomes a hard
+# CI fail (plan Phase 3 step 19).
+

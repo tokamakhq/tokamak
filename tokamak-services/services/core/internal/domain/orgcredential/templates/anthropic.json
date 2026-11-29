@@ -1,0 +1,21 @@
+{
+  "kind": "anthropic",
+  "version": "anthropic-2026-09-27",
+  "display_name": "Anthropic",
+  "endpoint": "https://api.anthropic.com/v1",
+  "dialects": ["messages", "count_tokens"],
+  "models": [
+    {"catalog_id": "anthropic/claude-opus-5-5", "upstream": "claude-opus-5-5", "recommended": true, "claude_tier": "opus"},
+    {"catalog_id": "anthropic/claude-opus-5", "upstream": "claude-opus-5", "recommended": true},
+    {"catalog_id": "anthropic/claude-sonnet-5", "upstream": "claude-sonnet-5", "recommended": true, "claude_tier": "sonnet"},
+    {"catalog_id": "anthropic/claude-haiku-4-5-20251001", "upstream": "claude-haiku-4-5-20251001", "recommended": true, "claude_tier": "haiku"},
+    {"catalog_id": "anthropic/claude-haiku-4-5", "upstream": "claude-haiku-4-5-20251001", "recommended": true},
+    {"catalog_id": "anthropic/claude-fable-5-1", "upstream": "claude-fable-5-1", "recommended": true},
+    {"catalog_id": "anthropic/claude-fable-5", "upstream": "claude-fable-5", "recommended": true},
+    {"catalog_id": "anthropic/claude-opus-4-8", "upstream": "claude-opus-4-8", "recommended": true},
+    {"catalog_id": "anthropic/claude-opus-4-7", "upstream": "claude-opus-4-7", "recommended": false},
+    {"catalog_id": "anthropic/claude-opus-4-6", "upstream": "claude-opus-4-6", "recommended": false},
+    {"catalog_id": "anthropic/claude-sonnet-4-6", "upstream": "claude-sonnet-4-6", "recommended": false},
+    {"catalog_id": "anthropic/claude-sonnet-4-5-20250929", "upstream": "claude-sonnet-4-5-20250929", "recommended": false}
+  ]
+}

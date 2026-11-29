@@ -1,0 +1,58 @@
+# golangci-lint v2 configuration for the Go services (contract, gateway, core,
+# auth, billing, tools). Run `make golangci` (pinned version, per module) or
+# `make verify`. See docs/coding-standards.md.
+#
+# Import fences between layers and services are NOT configured here: they live in
+# services/tools/depguard and the per-service dependency tests, which `make lint`
+# runs. Formatting is gofmt.
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # The standard set: unchecked errors, suspicious code, dead code.
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    # Error handling: %w and errors.Is/As, which error mapping depends on.
+    - errorlint
+    # Weak crypto, unsafe file/command use, missing server timeouts.
+    - gosec
+    # Leaked HTTP bodies and outbound calls without a context.
+    - bodyclose
+    - noctx
+    # Unchecked row errors and unclosed rows in hand-written SQL.
+    - rowserrcheck
+    - sqlclosecheck
+    # Every switch over an enum handles every value.
+    - exhaustive
+    # Every //nolint names the linter and gives a reason.
+    - nolintlint
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - std-error-handling
+    paths:
+      - swagger
+      - wire_gen\.go
+      - /testdata/
+    rules:
+      # Tests may ignore errors from fixtures and use throwaway credentials/ports.
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
+          - noctx

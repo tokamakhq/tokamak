@@ -1,0 +1,838 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Inference path series for the inference path. Per-service filters use exported_service, not service: a series that carries its own `service` label (the gateway's upstream series, tokamak_service_up) has it renamed to exported_service when scraped, because the scrape target's service label wins. A filter on service matches the scrape target instead and shows nothing.",
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Core: where requests die",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Rejects / s by stage",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (stage) (rate(tokamak_inference_reject_total[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{stage}}"
+        }
+      ],
+      "description": "Refusals before an upstream answered, by pipeline stage: guard (traffic-guard scopes), model (unknown model or failed auto route), cooldown (provider capacity, where an upstream 429's cooldown is read), credit (billing admission and usage limits)."
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Rejects / s by stage and code",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (stage, code) (rate(tokamak_inference_reject_total[$__rate_interval])) > 0",
+          "refId": "A",
+          "legendFormat": "{{stage}} / {{code}}"
+        }
+      ],
+      "description": "Codes are a fixed enum per stage; anything else is 'other'."
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Unknown-model 404s / s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(tokamak_inference_reject_total{stage=\"model\",code=\"model_not_found\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "model_not_found"
+        }
+      ],
+      "description": "Requests for a model nothing can serve. Since model-first resolution they are refused before traffic-guard, so they take no capacity transaction and do not count toward RPM windows."
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Cooldown refusals / s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (code) (rate(tokamak_inference_reject_total{stage=\"cooldown\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{code}}"
+        }
+      ],
+      "description": "upstream_cooldown is a provider parked by an upstream 429; concurrency_limit and rate_limit are the provider's own capacity."
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Core: streams, cooldowns, connections",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Stream ends / s by reason",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 18
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (reason) (rate(tokamak_inference_stream_end_total[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "description": "How streamed responses ended. idle_timeout and max_lifetime appear once the stream-lifetime change produces them; until then those cuts count as upstream_error."
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Streams not completed (share)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 18
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(tokamak_inference_stream_end_total{reason!=\"complete\"}[$__rate_interval])) / sum(rate(tokamak_inference_stream_end_total[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "not complete"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Cooldown park seconds p50 / p95 / max bucket by provider kind",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le, provider_kind) (rate(tokamak_inference_cooldown_park_seconds_bucket[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "p50 {{provider_kind}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, provider_kind) (rate(tokamak_inference_cooldown_park_seconds_bucket[$__rate_interval])))",
+          "refId": "B",
+          "legendFormat": "p95 {{provider_kind}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(1, sum by (le, provider_kind) (rate(tokamak_inference_cooldown_park_seconds_bucket[$__rate_interval])))",
+          "refId": "C",
+          "legendFormat": "max {{provider_kind}}"
+        }
+      ],
+      "description": "How long one upstream 429 parks a scope, after every clamp. Should never exceed INFERENCE_COOLDOWN_MAX (60 s by default)."
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Upstream connection reuse (share reused)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(tokamak_upstream_conn_reused_total{reused=\"true\"}[$__rate_interval])) / sum(rate(tokamak_upstream_conn_reused_total[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "reused"
+        }
+      ],
+      "description": "Share of upstream provider connections that came from the idle pool."
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "Gateway: stream aborts and upstream latency",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Stream aborts / s by cause",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 35
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (cause) (rate(tokamak_gateway_stream_abort_total[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{cause}}"
+        }
+      ],
+      "description": "client_gone: the caller hung up mid-body. upstream_reset: the upstream truncated a response the caller was still reading. A cluster of client_gone at one request duration is an edge timeout."
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Gateway request duration p95 by class",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 35
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, class) (rate(tokamak_gateway_request_duration_seconds_bucket[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "{{class}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Upstream duration p50 / p95 by upstream service",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 43
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le, exported_service) (rate(tokamak_gateway_upstream_duration_seconds_bucket{exported_service=~\"$upstream\"}[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "p50 {{exported_service}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, exported_service) (rate(tokamak_gateway_upstream_duration_seconds_bucket{exported_service=~\"$upstream\"}[$__rate_interval])))",
+          "refId": "B",
+          "legendFormat": "p95 {{exported_service}}"
+        }
+      ],
+      "description": "Filters on exported_service: the gateway labels these series with the upstream it called, and the scrape target's own `service` label wins the name, so that value lands in exported_service."
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Upstream errors / s by upstream service and reason",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 43
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (exported_service, reason) (rate(tokamak_gateway_upstream_errors_total{exported_service=~\"$upstream\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{exported_service}} / {{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "row",
+      "title": "Core: sessions",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 51
+      },
+      "panels": []
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Repeat prompts / s by client",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 52
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (client) (rate(tokamak_inference_repeat_prompt_total[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{client}}"
+        }
+      ],
+      "description": "tokamak_inference_repeat_prompt_total: requests whose hashed session key and prompt id this replica saw within 60 s (client resends). Per-replica state, so it undercounts across replicas."
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Core: request-stage timing",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 60
+      },
+      "panels": []
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Admission stage p95 by stage",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 61
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(tokamak_inference_admission_stage_seconds_bucket{outcome=\"ok\"}[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "p95 {{stage}}"
+        }
+      ],
+      "description": "Handler entry to upstream dispatch, split by admission stage (ok outcome). stage=total is the whole admission; the others are its seams."
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Admission stage refusals and errors / s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 61
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (stage, outcome) (rate(tokamak_inference_admission_stage_seconds_count{outcome!=\"ok\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{stage}} {{outcome}}"
+        }
+      ],
+      "description": "Stages that ended rejected (the request's own answer) or error (an infrastructure failure)."
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Upstream headers and first content p50 / p95 by endpoint",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 69
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le, endpoint) (rate(tokamak_inference_upstream_headers_seconds_bucket[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "headers p50 {{endpoint}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(tokamak_inference_upstream_headers_seconds_bucket[$__rate_interval])))",
+          "refId": "B",
+          "legendFormat": "headers p95 {{endpoint}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le, endpoint) (rate(tokamak_inference_upstream_first_content_seconds_bucket[$__rate_interval])))",
+          "refId": "C",
+          "legendFormat": "first content p50 {{endpoint}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(tokamak_inference_upstream_first_content_seconds_bucket[$__rate_interval])))",
+          "refId": "D",
+          "legendFormat": "first content p95 {{endpoint}}"
+        }
+      ],
+      "description": "Upstream dispatch to response headers, and to the first event carrying generated content (successful streams)."
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Core job seconds since last success",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 69
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "time() - max by (job) (tokamak_core_job_last_success_timestamp_seconds > 0)",
+          "refId": "A",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "description": "Freshness of the insights summary, insights link and usage-report jobs. A rising line while the job still runs means its runs are failing."
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "tokamak",
+    "inference"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Data source",
+        "current": {},
+        "hide": 0,
+        "refresh": 1
+      },
+      {
+        "name": "upstream",
+        "type": "query",
+        "label": "Upstream service (exported_service)",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(tokamak_gateway_upstream_duration_seconds_count, exported_service)",
+          "refId": "upstream"
+        },
+        "definition": "label_values(tokamak_gateway_upstream_duration_seconds_count, exported_service)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {},
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Tokamak Inference Path",
+  "uid": "tokamak-inference-path",
+  "version": 1
+}

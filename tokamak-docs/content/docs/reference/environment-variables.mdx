@@ -1,0 +1,283 @@
+---
+title: Environment Variables
+description: Reference for the environment variables that configure the gateway, core, auth and billing services
+---
+
+Tokamak is configured entirely through environment variables. In the shipped Docker Compose stack they live in a single `.env` file that the services consume through their Compose configuration.
+
+Defaults below are the values compiled into each service. Deployment templates override some of them — where that matters it is called out.
+
+For production-focused guidance, see [Configuration](/self-hosting/configuration).
+
+---
+
+## Gateway
+
+The gateway is the public backend listener; frontends have separate origins or proxy routes.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HTTP_PORT` | `8080` | Public API port |
+| `METRICS_PORT` | `9092` | Prometheus metrics port |
+| `TOKAMAK_CORE_URL` | `http://tokamak-core:8090` | Where to reach the core service |
+| `TOKAMAK_AUTH_URL` | `http://tokamak-auth:8092` | Where to reach the auth service |
+| `CORS_ALLOWED_ORIGINS` | — | Comma-separated allowed origins |
+| `AUTHZ_DELEGATION_PRIVATE_KEY` | — | Ed25519 key used to sign delegation JWTs. An ephemeral key is generated if unset, which breaks across restarts and replicas — set it in production. |
+| `AUTHZ_DELEGATION_KEY_ID` | — | Key ID published in the delegation JWKS |
+
+---
+
+## Auth
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HTTP_PORT` | `8092` | Auth service port (cluster-private) |
+| `METRICS_PORT` | `9093` | Prometheus metrics port |
+| `TOKAMAK_AUTH_DB_DSN` | falls back to `DB_POSTGRESQL_WRITE_DSN` | PostgreSQL connection string |
+| `TOKAMAK_AUTH_DB_SCHEMA` | `tokamak_auth` | Schema the auth service owns |
+| `TOKAMAK_AUTH_UPSTREAM_URL` | falls back to `TOKAMAK_CORE_URL`, then `http://tokamak-core:8090` | Upstream core service |
+| `TOKAMAK_AUTH_ENCRYPTION_SECRET` | — | Encryption secret for stored credentials |
+| `JWT_SIGNING_SECRET` | — | HS256 signing key (minimum 32 characters) |
+| `JWT_ISSUER` | `tokamak-auth` | Token issuer claim |
+| `JWT_ACCESS_TOKEN_TTL` | `1h` | Access token lifetime |
+| `JWT_REFRESH_TOKEN_TTL` | `168h` | Refresh token lifetime |
+| `TOKAMAK_AUTH_JWT_AUDIENCE` | — | Required audience claim, when set |
+| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated emails seeded a `platform/owner` assignment on startup |
+
+Auth runs its own migrations on boot regardless of `AUTO_MIGRATE`.
+
+### Keycloak (optional)
+
+The base Compose stack does not start Keycloak: point these at an existing installation, or add the `compose.keycloak.yml` override to run a local one for development.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `KEYCLOAK_ENABLED` | `false` | Enable OIDC validation |
+| `KEYCLOAK_BASE_URL` | — | Required when enabled |
+| `KEYCLOAK_REALM` | — | Required when enabled |
+| `KEYCLOAK_CLIENT_ID` | — | Client ID |
+| `KEYCLOAK_JWKS_URL` | derived from base URL and realm | JWKS endpoint |
+| `KEYCLOAK_ISSUER` | derived from base URL and realm | Expected issuer |
+| `KEYCLOAK_CLOCK_SKEW` | `60s` | Clock skew tolerance |
+| `TOKAMAK_AUTH_PASSWORD_LOGIN_ENABLED` | `false` | Default for Tokamak's email and password sign-in; a platform admin can override it in the console. Needs the Keycloak settings and the service client. |
+| `TOKAMAK_AUTH_EMAIL_CODE_LOGIN_ENABLED` | `false` | Default for sign-in by emailed one-time code; overridable in the console. Also needs `KEYCLOAK_ISSUER`, `JWT_SIGNING_SECRET` and SMTP. |
+| `TOKAMAK_AUTH_SELF_SIGNUP_ENABLED` | `false` | Default for self-service sign-up; overridable in the console. Needs SMTP. |
+| `TOKAMAK_AUTH_KEYCLOAK_BASE_URL` | — | Keycloak address the auth service uses |
+| `TOKAMAK_AUTH_KEYCLOAK_REALM` | — | Realm the auth service administers |
+| `TOKAMAK_AUTH_KEYCLOAK_SERVICE_CLIENT_ID` | — | Confidential client for account administration |
+| `TOKAMAK_AUTH_KEYCLOAK_SERVICE_CLIENT_SECRET` | — | Its secret. Keep it in your secret store. |
+
+### Connected applications (optional)
+
+See [Connected applications](/admin/connected-applications).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TOKAMAK_AUTH_APPLICATIONS` | — | Registered applications, `id=realm_client[=Display name]`, comma-separated. Each needs its own confidential realm client with an audience mapper. |
+| `TOKAMAK_AUTH_APP_ELIGIBILITY_TTL` | `5m` | Longest an eligibility answer stays valid |
+| `TOKAMAK_AUTH_IDENTITY_EVENT_RETENTION` | `720h` | How long the change feed keeps events; an older cursor answers `410 cursor_expired` |
+| `TOKAMAK_AUTH_REBIND_FROM_ISSUERS` | the legacy issuers Tokamak deployments used | Issuers an account may be moved away from by verified email; a trailing `*` is a prefix. Any other issuer never takes over an account by email. |
+| `TOKAMAK_CORE_LOGIN_METHODS` | `google` | Provider buttons, in order: `google`, `microsoft`, or `none`. Editable and hot in Platform settings. |
+| `TOKAMAK_CORE_OIDC_PUBLIC_URL` | base URL | Keycloak address advertised to browsers |
+
+### Organization domains and single sign-on
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TOKAMAK_AUTH_SSO_ALLOWED_PRIVATE_HOSTS` | — | Comma-separated host names whose identity-provider metadata and back-channel URLs may be private or plain http. Everything else must be https to a public address |
+| `TOKAMAK_CORE_ORG_DOMAIN_DNS_SERVER` | system resolver | `host:port` of one DNS server for every domain verification lookup (split-horizon networks, test zones) |
+| `TOKAMAK_CORE_ORG_DOMAIN_RECHECK_INTERVAL` | `24h` | How often a DNS-verified domain is checked again; `0` turns re-checks off |
+| `TOKAMAK_CORE_ORG_DOMAIN_RECHECK_GRACE` | `72h` | How long a record may stay missing before the domain returns to pending and stops auto-join |
+| `TOKAMAK_CORE_ORG_DOMAIN_RECHECK_BATCH_SIZE` | `50` | Domains per re-check pass |
+
+The Keycloak service client also needs `manage-identity-providers`, `view-identity-providers`, `view-clients` and `query-clients`. See [Single sign-on (platform)](/admin/single-sign-on).
+
+### Directory lifecycle sync
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TOKAMAK_AUTH_IDP_SYNC_ENABLED` | `false` | Suspend Tokamak access when the Keycloak account is disabled or deleted, and restore it when re-enabled |
+| `TOKAMAK_AUTH_IDP_SYNC_INTERVAL` | `5m` | Time between runs; minimum `30s` |
+| `TOKAMAK_AUTH_IDP_SYNC_BATCH_SIZE` | `100` | Accounts read per page |
+| `TOKAMAK_AUTH_IDP_SYNC_REQUESTS_PER_SECOND` | `20` | Keycloak read rate; `0` is unthrottled |
+| `TOKAMAK_AUTH_IDP_SYNC_MAX_SUSPENSIONS_PER_RUN` | `25` | A run planning more suspensions suspends nobody; `0` turns it off |
+| `TOKAMAK_AUTH_IDP_SYNC_MAX_SUSPENSION_PERCENT` | `10` | The same guard as a share of the accounts checked; `0` turns it off |
+| `TOKAMAK_AUTH_IDP_SYNC_RUN_TIMEOUT` | `2h` | Time budget for one run; must cover accounts ÷ requests per second |
+
+See [Directory lifecycle sync](/admin/directory-lifecycle-sync).
+
+---
+
+## Core
+
+Core is cluster-private and holds the business logic.
+
+### Server
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HTTP_PORT` | `8080` | Core service port. The shipped deployment templates set this to `8090`, which is what gateway and auth expect by default. |
+| `METRICS_PORT` | `9091` | Prometheus metrics port |
+| `STREAM_TIMEOUT` | `3600s` | Longest one upstream exchange may last, streaming or not |
+| `STREAM_IDLE_TIMEOUT` | `300s` | End an upstream exchange after this long with nothing from the upstream: no response headers, then no body bytes. A non-streaming answer is bounded by it too. `0` turns the check off; otherwise 30s to 1h |
+| `STREAM_KEEPALIVE_INTERVAL` | `15s` | Write an SSE `: keep-alive` comment when a stream has been silent this long, so proxies in front keep the connection open. `0` turns it off; otherwise 1s to 5m |
+| `STREAM_EARLY_COMMIT_AFTER` | `30s` | How long a streaming request on Chat Completions, Messages or Responses waits for the provider's response headers before Tokamak starts the stream itself (a `200` plus keep-alives; a later provider error is sent as an error event). Keep it under the shortest idle timeout in front of core. `0` turns it off, and so does `STREAM_KEEPALIVE_INTERVAL=0`; otherwise 10s to 90s |
+| `CORS_EXTRA_ORIGINS` | — | Additional CORS origins (comma-separated) |
+| `SERVICE_NAME` | `llm-api` | Service name in logs and traces |
+| `ENVIRONMENT` | `dev` | Deployment band, for example `dev`, `stag` or `prod` |
+| `TOKAMAK_RUN_MODE` | — | Overrides the compiled run mode |
+
+### Inference admission
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `INFERENCE_TRAFFIC_POLICY` | built-in limits | JSON admission limits per scope (`organization`, `user`, `team`, `key`, `provider`, `account`), each `{"concurrent","rpm","tpm"}` with `0` meaning not enforced; `overrides` keyed by scope (`organization:42`, `provider:lab-shared`); `enforce.disable_cooldown`, `disable_concurrency` and `disable_rate` stop one kind of refusal without stopping its accounting. Editable live under **Traffic limits** in the platform console |
+| `INFERENCE_COOLDOWN_MAX` | `60s` | Longest one upstream `429` can park a model (or a pooled or organization account) for every caller; `1s` to `15m`, editable live |
+| `INFERENCE_DIALECT_REFUSALS` | — | Comma list of `chat`, `messages`, `responses` or `all`: those routes write credit, budget and traffic refusals as their own dialect's error object (see [Error codes](/reference/error-codes#admission-refusals)). Read at startup; an unknown name fails startup |
+
+### Database
+
+| Variable | Default | Required | Description |
+|----------|---------|----------|-------------|
+| `DB_POSTGRESQL_WRITE_DSN` | — | Yes | PostgreSQL write connection string |
+| `DB_POSTGRESQL_READ1_DSN` | — | | Read replica (falls back to the write DSN) |
+| `TOKAMAK_CORE_DB_SCHEMA` | `llm_api` | | Schema the core service owns |
+| `AUTO_MIGRATE` | `true` | | Run core migrations on startup |
+
+### Redis
+
+Redis is optional. Core uses it only to share Claude Pool credential affinity across replicas; without `REDIS_URL`, or when Redis does not answer within 25 ms, each replica keeps its own.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `REDIS_URL` | — | Comma-separated `host:port` list — not a `redis://` URL |
+| `REDIS_MODE` | `single` | `single`, `sentinel`, or `cluster` |
+| `REDIS_PASSWORD` | — | Password |
+| `REDIS_DB` | `0` | Database index |
+| `REDIS_SENTINEL_MASTER_NAME` | — | Required when `REDIS_MODE=sentinel` |
+| `REDIS_SENTINEL_PASSWORD` | — | Sentinel password |
+| `REDIS_POOL_SIZE` | `10` | Connection pool size |
+| `REDIS_MIN_IDLE_CONNS` | `2` | Minimum idle connections |
+
+### Service wiring and authorization
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TOKAMAK_AUTH_URL` | `http://tokamak-auth:8092` | Where core reaches the auth service |
+| `TOKAMAK_AUTH_SERVICE_TOKEN` | `svc_tokamak_auth_service_token_dev` | Service token for core → auth calls. Change this in production. |
+| `TOKAMAK_DELEGATION_JWKS_URL` | — | The gateway's JWKS endpoint, used to verify delegation tokens |
+| `TOKAMAK_DELEGATION_AUDIENCE` | `tokamak-core` | Expected audience on delegation tokens |
+| `SYSTEM_ADMIN_EMAIL` | — | Comma-separated platform-owner emails |
+| `ADMIN_IMPERSONATION_ENABLED` | `false` | Allow admin impersonation |
+
+Core refuses to start if `JWT_SIGNING_SECRET` or `KEYCLOAK_BASE_URL` is set, since token validation belongs to the auth service. Set them on auth instead.
+
+### API keys
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `API_KEY_DEFAULT_TTL` | `2160h` | Default API key lifetime (90 days) |
+| `API_KEY_MAX_TTL` | `2160h` | Maximum API key lifetime |
+| `API_KEY_MAX_PER_USER` | `100` | Maximum keys per user |
+| `API_KEY_PREFIX` | `sk_live` | Prefix on issued keys |
+
+### Providers and model catalog
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MODEL_SYNC_ENABLED` | `true` | Periodically sync provider model lists |
+| `MODEL_SYNC_INTERVAL_MINUTES` | `60` | Sync interval |
+| `MODEL_PROVIDER_SECRET` | `dev-only-model-provider-secret` | Encryption secret for stored provider credentials. Change this in production. |
+| `REMOTE_LLM_ENABLED` | `false` | Register a provider from environment variables at boot |
+| `REMOTE_LLM_PROVIDER_URL` | — | Base URL for that provider |
+| `REMOTE_API_KEY` | — | Credential for that provider |
+
+### Organization provider keys (bring your own key)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TOKAMAK_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY` | — | Encrypts organizations' provider keys, as it does Claude Pool tokens; `_KEY_ID`, `_KEY_PREVIOUS` and `_KEY_ID_PREVIOUS` rotate it. Without it, no provider key can be saved or used. The Claude Pool switch does not need to be on. |
+| `TOKAMAK_BYOK_ALLOW_ENDPOINT_OVERRIDE` | `false` | Development and tests only. Lets the next variable send organization keys somewhere other than the provider's official API |
+| `TOKAMAK_BYOK_ENDPOINT_OVERRIDES` | — | Development and tests only, for example `anthropic=http://byokstub:9877/v1,openai=http://byokstub:9877/v1`. Ignored unless the previous variable is `true` |
+
+See [Bring your own key (platform)](/admin/bring-your-own-key).
+
+### Guardrails
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TOKAMAK_GUARDRAILS_CLOAK_SECRET` | — | Sensitive. Derives cloak stand-ins (HMAC over the secret, the organization and its cloak key version). Keep it stable: changing it changes every stand-in. Empty means cloak rules mask instead. |
+
+See [Guardrails (platform)](/admin/guardrails).
+
+### Media storage
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MEDIA_STORAGE_BACKEND` | `s3` | `s3` or `local` |
+| `MEDIA_S3_ENDPOINT` | `https://s3.example.com` | S3-compatible endpoint |
+| `MEDIA_S3_PUBLIC_ENDPOINT` | — | Public-facing S3 endpoint |
+| `MEDIA_S3_URL_ENABLED` | `false` | Serve S3 URLs directly |
+| `MEDIA_S3_REGION` | `us-west-2` | S3 region |
+| `MEDIA_S3_BUCKET` | — | Bucket name |
+| `MEDIA_S3_ACCESS_KEY_ID` | — | Access key |
+| `MEDIA_S3_SECRET_ACCESS_KEY` | — | Secret key |
+| `MEDIA_S3_USE_PATH_STYLE` | `true` | Use path-style URLs |
+| `MEDIA_S3_PRESIGN_TTL` | `168h` | Presigned URL lifetime |
+| `MEDIA_LOCAL_STORAGE_PATH` | — | Filesystem path when the backend is `local` |
+| `MEDIA_LOCAL_STORAGE_BASE_URL` | — | Base URL for locally stored media |
+| `MEDIA_MAX_BYTES` | `52428800` | Maximum file size (50 MB) |
+| `MEDIA_PUBLIC_URL` | `http://localhost:8080` | Public base URL for media |
+| `MEDIA_PROXY_DOWNLOAD` | `true` | Proxy downloads through the API |
+| `MEDIA_RETENTION_DAYS` | `30` | Days before media is deleted |
+| `RESPONSE_ROUTE_RETENTION_DAYS` | `30` | Days a `/v1/responses` id is remembered for retrieve/delete/cancel routing; older rows are pruned daily |
+| `MEDIA_REMOTE_FETCH_TIMEOUT` | `15s` | Timeout when ingesting media by URL |
+
+### Request archives
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ARCHIVE_ENABLED` | `false` | Archive request/response payloads to S3 |
+| `ARCHIVE_S3_BUCKET` | — | Bucket name |
+| `ARCHIVE_S3_REGION` | `us-west-2` | Region |
+| `ARCHIVE_S3_ENDPOINT` | — | S3-compatible endpoint |
+| `ARCHIVE_S3_ACCESS_KEY_ID` | — | Access key |
+| `ARCHIVE_S3_SECRET_ACCESS_KEY` | — | Secret key |
+| `ARCHIVE_S3_USE_PATH_STYLE` | `false` | Use path-style URLs |
+| `ARCHIVE_S3_KEY_PREFIX` | `archives` | Key prefix |
+| `ARCHIVE_COMPRESSION` | `true` | Compress archived payloads |
+| `ARCHIVE_BUFFER_SIZE` | `100` | Write buffer size |
+| `ARCHIVE_WORKERS` | `4` | Archive worker count |
+| `ARCHIVE_PRESIGN_TTL` | `1h` | Presigned URL lifetime |
+
+---
+
+## Invitation email and billing
+
+See [Invitation email delivery](/self-hosting/configuration#invitation-email-delivery) for the auth SMTP variables and [Billing and payment setup](/self-hosting/configuration#billing-and-payment-setup) for database, provider, receipt and return-URL settings. The complete operator billing reference is `tokamak-services/docs/reference/env.md` in the repository. A configured payment provider and an organization activated for credit enforcement are separate states.
+
+## Logging and observability
+
+Shared logging variables are used across services; exporter and profiling support depends on the service. Inspect its executable configuration before enabling a collector.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `LOG_FORMAT` | `console` | `console` or `json` |
+| `OTEL_ENABLED` | `false` | Enable OTLP export and DB/Redis instrumentation |
+| `OTEL_SERVICE_NAME` | per service | Service name reported in traces |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | OTLP collector endpoint |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | Additional OTLP headers |
+| `OTEL_TRACES_SAMPLER_ARG` | `1.0` | Trace sample ratio |
+| `PYROSCOPE_ENABLED` | `false` | Enable continuous profiling |
+| `PYROSCOPE_SERVER_ADDRESS` | — | Pyroscope server address |
+| `PPROF_ENABLED` | `false` | Expose Go pprof endpoints |
+| `PPROF_ADDR` | — | Address for the pprof listener |
+
+---
+
+## Related
+
+- [Configuration](/self-hosting/configuration) — the subset you need for a production deployment
+- [Architecture](/reference/architecture) — what each service does
+- [Access Control (RBAC)](/admin/rbac) — `SYSTEM_ADMIN_EMAIL` and the authorization model

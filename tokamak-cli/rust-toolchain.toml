@@ -1,0 +1,6 @@
+[toolchain]
+# Pinned so local builds, CI, and release artifacts all compile with the same
+# rustc. Bump deliberately.
+channel = "1.96.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

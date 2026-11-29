@@ -1,0 +1,14 @@
+# Files inside what will become internal/core/... that still read raw
+# auth-bearing headers (Authorization, X-API-Key, X-Auth-Method,
+# X-Principal-*, X-User-*, X-Scopes). Plan §5.4 / §5.6.
+#
+# This list is monotone-shrinking. Migrating a file off the list means
+# replacing the raw header read with `contract.AuthorizedRequestFromContext(c)`
+# and using `ar.Principal.Type == contract.PrincipalAPIKey` (or the
+# matching contract field) for the branch logic.
+#
+# Format: one path per line (relative to services/).
+#
+# When this file is empty, the AST lint that forbids these reads inside
+# internal/core/... becomes a hard CI fail (plan Phase 3 step 19).
+

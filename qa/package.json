@@ -1,0 +1,28 @@
+{
+  "name": "@tokamak/qa",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "end-to-end suite for Tokamak: the Playwright flows run against a stack, and their tester-army/e2e form (*.e2e.ts) that replays from a committed cache with no model.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:contracts": "tsx --test contracts/identity.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "sweep": "node route-sweep.mjs",
+    "test:e2e": "e2e run --config e2e.config.ts --strict-cache --exclude-tag judgment --retries 0",
+    "record:e2e": "e2e run --config e2e.config.ts --exclude-tag judgment"
+  },
+  "devDependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.0",
+    "@e2e-dev/web": "0.13.0",
+    "@playwright/test": "1.61.1",
+    "@types/node": "^25.9.4",
+    "ai": "^7.0.0",
+    "e2e": "0.18.0",
+    "tsx": "4.23.0",
+    "typescript": "catalog:",
+    "zod": "4.6.7"
+  }
+}

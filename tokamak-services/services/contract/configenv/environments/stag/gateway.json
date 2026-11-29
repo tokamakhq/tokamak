@@ -1,0 +1,8 @@
+{
+  "TOKAMAK_GATEWAY_AUTHZ_DELEGATION_KEY_ID": "stag-k1",
+  "TOKAMAK_GATEWAY_AUTH_URL": "http://tokamak-auth:8092",
+  "TOKAMAK_GATEWAY_BILLING_URL": "http://tokamak-billing:8093",
+  "TOKAMAK_GATEWAY_CORE_URL": "http://tokamak-core:8090",
+  "TOKAMAK_GATEWAY_CORS_ALLOWED_ORIGINS": "https://stag.example.com,https://admin-stag.example.com",
+  "TOKAMAK_GATEWAY_MCP_PUBLIC_URL": "https://api-stag.example.com"
+}

@@ -1,0 +1,123 @@
+---
+title: Deployment
+description: Deploy Tokamak to production with Docker Compose
+---
+
+Tokamak deploys via Docker Compose. This page covers profiles, reverse-proxy layout, images, and backups.
+
+## Docker Compose profiles
+
+Every service is gated behind a profile, controlled by `COMPOSE_PROFILES` in your `.env`. With it empty, nothing starts.
+
+| Profile | Services started |
+|---------|-----------------|
+| `infra` | PostgreSQL, Redis |
+| `api` | gateway, core, auth, billing (and PostgreSQL, Redis) |
+| `web` | Web app and docs site |
+| `docs` | Docs site |
+| `admin` | Platform console |
+| `monitoring` | Prometheus, Grafana, Jaeger, OpenTelemetry Collector, Pyroscope |
+| `full` | Everything above |
+
+```bash
+# API and infrastructure only
+COMPOSE_PROFILES=infra,api make tokamak-up
+
+# Everything
+COMPOSE_PROFILES=full make tokamak-up
+
+# Add observability
+make tokamak-monitoring
+```
+
+---
+
+## Published ports
+
+| Service | Host port | Notes |
+|---------|-----------|-------|
+| gateway | 8080 | Public backend API behind the reverse proxy |
+| gateway metrics | 9092 | Keep private |
+| core | — | `expose` only, cluster-private |
+| auth | — | `expose` only, cluster-private |
+| billing | — | `expose` only, cluster-private |
+| platform console | 3003 | Separate operator surface |
+| web app | 3001 | |
+| docs | `DOCS_PORT` | |
+| PostgreSQL | 5432 | Keep private |
+| Redis | 6379 | Keep private |
+
+<Callout type="warn">
+The current defaults are `DOCS_PORT=3000` and `GRAFANA_PORT=3002`. Override host ports when running multiple local stacks, and check the resolved Compose configuration before starting.
+</Callout>
+
+---
+
+## Reverse proxy
+
+In production, place a reverse proxy (nginx, Caddy, Traefik) in front of the gateway. Never expose core, auth, billing, Postgres, Redis, or the metrics ports.
+
+| Path | Upstream |
+|------|----------|
+| `/` | Web app — `localhost:3001` |
+| `/v1/*`, `/auth/*`, `/api/*` | Gateway — `localhost:8080` |
+| `/docs/*` | Docs site |
+
+Set `CORS_ALLOWED_ORIGINS` to your production domain.
+
+Long generations need edge limits longer than core's, or the proxy cuts requests that are still working (and still charged). Set the proxy's read/idle timeout between bytes above `STREAM_IDLE_TIMEOUT` (300s; nginx's `proxy_read_timeout` defaults to 60s), any total response timeout to at least `STREAM_TIMEOUT` (3600s), and response buffering off for `/v1/*`. Core writes an SSE `: keep-alive` comment after 15s of silence, sends `X-Accel-Buffering: no` on streams, and starts a slow stream itself after `STREAM_EARLY_COMMIT_AFTER` (30s), which must stay under the proxy's shortest idle timeout. See [Environment variables](/reference/environment-variables#server).
+
+---
+
+## Images
+
+This repository does not publish container images. Build them from a reviewed checkout with the Dockerfiles in `infra/docker/tokamak` (`make tokamak-reload` does it for Compose), or push them to your own registry from your own pipeline:
+
+- `tokamak-gateway`
+- `tokamak-core`
+- `tokamak-auth`
+- `tokamak-billing`
+- `tokamak-web` (customer web app with the docs bundled) and `tokamak-admin` (platform console)
+
+Roll a tested set of compatible revisions across all four services — a mismatched gateway and core can disagree about the delegation-token contract.
+
+---
+
+## Service management
+
+```bash
+make tokamak-up          # Start services per COMPOSE_PROFILES
+make tokamak-down        # Stop and remove containers, keep volumes
+make tokamak-health      # Health check
+make tokamak-logs        # Tail all logs
+make tokamak-reload      # Rebuild and recreate
+```
+
+---
+
+## Backup
+
+Back up your PostgreSQL database regularly. The database container is named `api-db`:
+
+```bash
+make -C infra/docker/tokamak db-backup    # Writes to tokamak-services/backups/
+make -C infra/docker/tokamak db-restore FILE=path/to/backup.sql
+```
+
+`FILE` is resolved from `infra/docker/tokamak` when using `make -C`; use an absolute path for restores. Restore only into the intended recovery environment after stopping writers.
+
+In the default shared database, the dump includes core, auth and billing schemas. When services use separate databases, back up and rehearse restoring each database as a coordinated set.
+
+If you use S3 media storage or request archives, configure lifecycle rules or cross-region replication in your S3 provider — those objects are not in the database dump.
+
+---
+
+## Local development
+
+For a hybrid setup with infrastructure in Docker and a service running natively:
+
+```bash
+make -C infra/docker/tokamak dev-full
+```
+
+This starts the Docker stack with `host.docker.internal` routing so you can run a Go service locally with a debugger attached while Postgres, Redis, and the other services stay containerized.

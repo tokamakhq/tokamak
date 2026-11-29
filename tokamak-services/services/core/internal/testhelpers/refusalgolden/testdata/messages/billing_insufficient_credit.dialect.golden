@@ -1,0 +1,17 @@
+HTTP 402
+Content-Type: application/json; charset=utf-8
+
+{
+  "billing": {
+    "code": "insufficient_credit",
+    "retryable": false,
+    "balance_url": "/v1/billing/credits",
+    "top_up_url": "/v1/billing/deposits"
+  },
+  "error": {
+    "code": "insufficient_credit",
+    "message": "Insufficient credit for this request. Add funds and retry; see /v1/billing/credits for the current balance.",
+    "type": "billing_error"
+  },
+  "type": "error"
+}

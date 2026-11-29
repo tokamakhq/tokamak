@@ -46,7 +46,7 @@
     "react-dom": "catalog:",
     "recharts": "^2.15.4",
     "typescript": "catalog:",
-    "vite": "^7.3.7",
+    "vite": "^8.4.0",
     "vitest": "^4.1.12"
   }
 }

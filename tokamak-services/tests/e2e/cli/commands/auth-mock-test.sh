@@ -181,7 +181,7 @@ MIGRATE_CONFIG_DIR="$MIGRATE_HOME/.tokamak"
 mkdir -p "$MIGRATE_CONFIG_DIR"
 cat > "$MIGRATE_CONFIG_DIR/config.json" << EOF
 {
-  "api_endpoint": "https://tokamak.sh",
+  "api_endpoint": "https://dev.example.com",
   "api_key": "old_test_key",
   "default_model": "old-model",
   "email": "old@test.sh",
@@ -195,9 +195,9 @@ EOF
 MIGRATE_OUT=$(HOME="$MIGRATE_HOME" "$TOKAMAK_BIN" version 2>&1) || true
 # Check if config was migrated
 MIGRATED_CONFIG=$(cat "$MIGRATE_CONFIG_DIR/config.json" 2>/dev/null || echo "{}")
-if [[ "$MIGRATED_CONFIG" == *"api.tokamak.sh"* ]]; then
-  pass "config migration updated tokamak.sh to api.tokamak.sh"
-elif [[ "$MIGRATED_CONFIG" == *"https://tokamak.sh\""* ]]; then
+if [[ "$MIGRATED_CONFIG" == *"api-dev.example.com"* ]]; then
+  pass "config migration updated the leaked web URL to its API URL"
+elif [[ "$MIGRATED_CONFIG" == *"https://dev.example.com\""* ]]; then
   # Migration may only happen on auth command
   skip "config migration on version" "migration may only trigger on auth"
 else
@@ -211,7 +211,7 @@ suite "Mock Auth — URL Resolution"
 RESOLVER_SRC=$(cat "$CLI_DIR/src/urls.rs")
 assert_contains "$RESOLVER_SRC" "localhost" "resolver handles localhost"
 assert_contains "$RESOLVER_SRC" "dev.example.com" "resolver handles dev environment"
-assert_contains "$RESOLVER_SRC" "api.tokamak.sh" "resolver handles production"
+assert_contains "$RESOLVER_SRC" "custom_urls" "resolver uses a self-hosted host as given"
 
 # ── Cleanup ──────────────────────────────────────────────────────────
 

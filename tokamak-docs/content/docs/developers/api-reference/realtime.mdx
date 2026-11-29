@@ -21,7 +21,7 @@ The Realtime models are `openai/gpt-realtime-2.1` and `openai/gpt-realtime-2.1-m
 import asyncio
 from openai import AsyncOpenAI
 
-client = AsyncOpenAI(base_url="https://api.tokamak.sh/v1", api_key=TOKAMAK_API_KEY)
+client = AsyncOpenAI(base_url="https://gateway.example.com/v1", api_key=TOKAMAK_API_KEY)
 
 async def main():
     async with client.realtime.connect(model="openai/gpt-realtime-2.1-mini") as conn:
@@ -37,14 +37,14 @@ async def main():
 asyncio.run(main())
 ```
 
-Any WebSocket client works: connect to `wss://api.tokamak.sh/v1/realtime?model=openai/gpt-realtime-2.1` with `Authorization: Bearer <key>` and exchange OpenAI's GA events. Send `input_audio_buffer.append` with 24 kHz 16-bit PCM (or G.711) to talk; with server VAD on (the default), the model answers when you stop speaking.
+Any WebSocket client works: connect to `wss://gateway.example.com/v1/realtime?model=openai/gpt-realtime-2.1` with `Authorization: Bearer <key>` and exchange OpenAI's GA events. Send `input_audio_buffer.append` with 24 kHz 16-bit PCM (or G.711) to talk; with server VAD on (the default), the model answers when you stop speaking.
 
 ## From a browser: client secrets
 
 Never put an API key in a browser. Your server mints a one-time token and hands it to the page:
 
 ```bash
-curl -sS -X POST https://api.tokamak.sh/v1/realtime/client_secrets \
+curl -sS -X POST https://gateway.example.com/v1/realtime/client_secrets \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"session": {"type": "realtime", "model": "openai/gpt-realtime-2.1-mini", "instructions": "Be brief."}}'
@@ -60,7 +60,7 @@ In the browser, pass it as the WebSocket subprotocol, as OpenAI's browser client
 
 ```js
 const ws = new WebSocket(
-  "wss://api.tokamak.sh/v1/realtime?model=openai/gpt-realtime-2.1-mini",
+  "wss://gateway.example.com/v1/realtime?model=openai/gpt-realtime-2.1-mini",
   ["realtime", "openai-insecure-api-key." + token]
 );
 ```
@@ -79,7 +79,7 @@ const events = pc.createDataChannel("oai-events");
 events.onmessage = (m) => console.log(JSON.parse(m.data).type);
 
 await pc.setLocalDescription(await pc.createOffer());
-const r = await fetch("https://api.tokamak.sh/v1/realtime/calls?model=openai/gpt-realtime-2.1-mini", {
+const r = await fetch("https://gateway.example.com/v1/realtime/calls?model=openai/gpt-realtime-2.1-mini", {
   method: "POST",
   body: pc.localDescription.sdp,
   headers: { Authorization: "Bearer " + token, "Content-Type": "application/sdp" },

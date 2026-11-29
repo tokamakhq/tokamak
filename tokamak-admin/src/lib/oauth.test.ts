@@ -50,9 +50,9 @@ describe("adminCallbackURI", () => {
 
   it("tracks the origin it is served from, needing no per-environment config", () => {
     vi.stubGlobal("window", {
-      location: { origin: "https://admin.tokamak.sh" },
+      location: { origin: "https://admin.example.com" },
     });
-    expect(adminCallbackURI()).toBe("https://admin.tokamak.sh/auth/callback");
+    expect(adminCallbackURI()).toBe("https://admin.example.com/auth/callback");
   });
 
   // Compared whole rather than by substring: "admin-dev.example.com" contains

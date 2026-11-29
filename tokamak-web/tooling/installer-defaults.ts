@@ -3,11 +3,8 @@ import path from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 
 const installers = ["install.ps1", "install.sh"] as const;
-const origins = new Map([
-  ["prod", "https://tokamak.sh"],
-  ["dev", "https://dev.example.com"],
-  ["stag", "https://stag.example.com"],
-]);
+/** Where an installer fetches the CLI from unless told otherwise. */
+export const DEFAULT_RELEASES_URL = "https://github.com/tokamakhq/tokamak/releases/latest/download";
 const defaultLine = /^([ \t]*(?:return|echo) )"[^"]+"( # TOKAMAK_INSTALLER_DEFAULT_URL)\r?$/gm;
 
 export function renderInstaller(source: string, origin: string): string {
@@ -17,10 +14,18 @@ export function renderInstaller(source: string, origin: string): string {
   return source.replace(defaultLine, `$1"${origin}"$2`);
 }
 
-/** Vite copies public files verbatim; stamp the installer default explicitly. */
-export function installerDefaults(environment = "prod"): Plugin {
-  const origin = origins.get(environment || "prod");
-  if (!origin) throw new Error(`Unknown installer ENVIRONMENT: ${environment}`);
+/**
+ * Vite copies public files verbatim; stamp the installer default explicitly.
+ * `releasesUrl` (build variable TOKAMAK_INSTALLER_RELEASES_URL) lets a
+ * self-hosted web app point its installers at its own release source, for
+ * example `https://tokamak.example.com/cli`; the default is the latest GitHub
+ * Release. Users can still override it with TOKAMAK_RELEASES_URL.
+ */
+export function installerDefaults(releasesUrl?: string): Plugin {
+  const origin = (releasesUrl || DEFAULT_RELEASES_URL).trim().replace(/\/+$/, "");
+  if (!/^https?:\/\/[^\s"]+$/.test(origin)) {
+    throw new Error(`Invalid TOKAMAK_INSTALLER_RELEASES_URL: ${releasesUrl}`);
+  }
   let config: ResolvedConfig;
 
   const render = (name: (typeof installers)[number]): string => {

@@ -50,7 +50,7 @@ previous release sent 30 tools, the six MCP ones with full schemas, in a
 117,901 B request. This one sends 12 tools, with `ToolSearch` and the
 `advanced-tool-use-2025-11-20` beta, in 80,573 B. The upstream must accept that
 beta and `tool_reference` blocks. One successful tool-search call
-through `api.tokamak.sh` on 2026-09-17; it was not rerun for this change.
+through a self-hosted gateway on 2026-09-17; it was not rerun for this change.
 
 Fast mode is the one tier that is withdrawn rather than reassigned. Against a
 non-Anthropic base URL, Claude Code offers it only while the Fable model

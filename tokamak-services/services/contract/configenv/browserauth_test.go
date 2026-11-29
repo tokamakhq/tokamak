@@ -65,7 +65,7 @@ func TestAuthCookieCatalogAndProfiles(t *testing.T) {
 	for profile, origins := range map[string][]string{
 		"dev":  {"https://dev.example.com", "https://admin-dev.example.com"},
 		"stag": {"https://stag.example.com", "https://admin-stag.example.com"},
-		"prod": {"https://tokamak.sh", "https://admin.tokamak.sh"},
+		"prod": {"https://app.example.com", "https://admin.example.com"},
 	} {
 		values, err := ReadProfile("auth", profile)
 		if err != nil {

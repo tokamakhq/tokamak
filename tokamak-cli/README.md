@@ -34,7 +34,8 @@ for configuration, email requirements, permissions and revocation.
 ## Install
 
 ```bash
-curl -fsSL https://tokamak.sh/install.sh | bash   # or use the local build at tokamak-cli/dist/
+curl -fsSL https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.sh | bash
+                                  # or use the local build at tokamak-cli/dist/
 tokamak auth                      # Browser-approval login (approve a code in your browser)
 tokamak auth-token                # Or: paste an access token, for servers / restricted networks
 ```
@@ -42,14 +43,23 @@ tokamak auth-token                # Or: paste an access token, for servers / res
 On Windows:
 
 ```powershell
-iwr -useb https://tokamak.sh/install.ps1 | iex
+iwr -useb https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.ps1 | iex
 ```
 
-Both installers check the download against the `sha256_<binary>` entry the release
-manifest publishes and refuse to install a binary that does not match. They print
-only what a user needs (`Installing Tokamak...`, `Downloaded and verified`);
-`TOKAMAK_DEBUG=1` adds the base URL, parts and hash, and a non-standard host is
-always named. `install.sh` prints the `export PATH=…` line for the current shell,
+Both installers download from the **release source**: the latest
+[GitHub Release](https://github.com/tokamakhq/tokamak/releases) of `tokamakhq/tokamak`
+by default, or the URL in `TOKAMAK_RELEASES_URL` (`--releases-url` / `-ReleasesUrl`)
+when you mirror the binaries or serve them from your own web app. A release source is
+a directory URL serving `manifest.json` and one binary per platform
+(`tokamak-linux-x64`, `tokamak-linux-arm64`, `tokamak-darwin-arm64`,
+`tokamak-darwin-x64`, `tokamak-windows-x64.exe`). `tokamak update`, the pre-launch
+auto-update and `tokamak status` read the same variable. They check the download
+against the `sha256_<binary>` entry in the manifest and refuse to install a binary
+that does not match, or one the manifest does not list. They print only what a user
+needs (`Installing Tokamak...`, `Downloaded and verified`); `TOKAMAK_DEBUG=1` adds
+the release source and hash. `--api-url` chooses the API to sign in to (the default is
+the local stack, `http://localhost:8080`), and `TOKAMAK_SKIP_AUTH=1` installs without
+running `tokamak auth`. `install.sh` prints the `export PATH=…` line for the current shell,
 which `curl | bash` cannot change; `install.ps1` updates the running session.
 
 On Windows a running `tokamak.exe` cannot be overwritten, so each release is
@@ -91,7 +101,7 @@ differs between them (`src/band.rs`):
 
 | command        | API                          | web                       | config dir        |
 |----------------|------------------------------|---------------------------|-------------------|
-| `tokamak`      | `https://api.tokamak.sh`     | `https://tokamak.sh`      | `~/.tokamak`      |
+| `tokamak`      | `http://localhost:8080`       | `http://localhost:3001`   | `~/.tokamak`      |
 | `tokamak-dev`  | `https://api-dev.example.com` | `https://dev.example.com`  | `~/.tokamak-dev`  |
 | `tokamak-stag` | `https://api-stag.example.com`| `https://stag.example.com` | `~/.tokamak-stag` |
 
@@ -103,18 +113,29 @@ band is resolved once per process, first match wins: the `TOKAMAK_BAND` env var
 name, then the band compiled in at build time (`TOKAMAK_CLI_BAND`, see `build.rs`),
 then prod. A bare `tokamak` name is not an explicit choice, so a plain local build
 renamed to `tokamak-stag` targets the stag band; `make build-band BAND=stag`
-produces exactly that (`dist/tokamak-stag`). The dev and stag hosts above are
-placeholders: set your own in `src/band.rs` when you operate such environments.
+produces exactly that (`dist/tokamak-stag`). Every URL above is a default, not a
+requirement: the plain `tokamak` targets the self-hosted local stack, and any other
+deployment is chosen at run time with `TOKAMAK_BASE_URL` (with `TOKAMAK_API_KEY`) or
+`tokamak auth --api-url <gateway>`; an unrecognised `http(s)` host is used as given
+(a leading `api.` label is dropped to find the web app). The dev and stag hosts are
+`example.com` placeholders: set your own in `src/band.rs` if you operate such
+environments.
 
-`install.sh` / `install.ps1` (served from `tokamak-web/public/`) pick the band from the
-host they are pointed at, and the web build stamps their fallback URL from
-`ENVIRONMENT=prod|dev|stag`. Explicit `-Url`/`-url` and `TOKAMAK_BASE_URL` overrides
-still take precedence. Release assets for a band are prefixed with the command name
-(`tokamak-stag-linux-x64`); prod keeps the `tokamak-<os>-<arch>` names. The flat
-manifest, SHA-256 verification and 20 MiB `.part-NN` download protocol are the same
-for every band. `/cli` and `/cli/authorize` are web-app routes. Where the binaries
-and manifest are hosted is a deployment decision; this repository contains no
-release or publishing workflow.
+`install.sh` / `install.ps1` (in `tokamak-web/public/`, also served by the web app at
+`/install.sh` and `/install.ps1`) install the plain `tokamak` binary; with
+`TOKAMAK_BAND=dev|stag` they install `tokamak-dev` / `tokamak-stag` from a release
+source that publishes those assets (`tokamak-stag-linux-x64`). The public release
+publishes only the plain binaries. A web build can stamp a different default release
+source into the served installers with `TOKAMAK_INSTALLER_RELEASES_URL`.
+
+### Releasing
+
+Releases are cut from tags: bump `version` in `Cargo.toml`, merge, then push a tag
+`v<version>` (for example `v2.6.0`). `.github/workflows/release.yml` builds the five
+binaries, writes `manifest.json` (the `version` and one `sha256_<binary>` key per
+asset, see `scripts/release/make-manifest.py`) and `SHA256SUMS`, and publishes a GitHub
+Release with them. A tag with a suffix (`v2.7.0-rc.1`) is a prerelease, which
+`releases/latest` never serves.
 
 Claude routing uses a private per-run settings overlay, so concurrent bands do
 not rewrite a shared global settings file. Desktop profiles persist until restored.
@@ -188,13 +209,14 @@ cargo clippy --all-targets -- -D warnings
 make build              # copies the host binary into dist/
 ```
 
-Release binaries for all six targets are built from source with `make build` /
-`cargo build --release` (`tokamak-cli-ci.yml` runs fmt, clippy and tests). The
-self-updater downloads chunked releases from the configured assets origin — the manifest/chunk format, binary names, and
-`~/.tokamak/config.json` layout are frozen wire contracts with every CLI
-already installed in the field (on macOS/Linux self-update replaces the
-binary in place; on Windows `bin` stays the same path, now a junction to the
-current release).
+Release binaries are built from source with `make build` /
+`cargo build --release` (`tokamak-cli-ci.yml` runs fmt, clippy and tests; the
+release workflow builds the five platform binaries, see Releasing). The
+self-updater downloads the binary named in the release manifest from the release
+source, and checks its SHA-256. The binary names, manifest keys and
+`~/.tokamak/config.json` layout are wire contracts with every CLI already
+installed (on macOS/Linux self-update replaces the binary in place; on Windows
+`bin` stays the same path, now a junction to the current release).
 
 ## License
 

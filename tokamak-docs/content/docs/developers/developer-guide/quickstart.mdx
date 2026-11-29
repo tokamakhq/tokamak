@@ -16,7 +16,7 @@ Load the key into your environment as `TOKAMAK_API_KEY`. Do not put it in source
 Use Bash and curl to list the deployed catalog:
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/models \
+curl -sS https://gateway.example.com/v1/models \
   -H "Authorization: Bearer $TOKAMAK_API_KEY"
 ```
 
@@ -37,7 +37,7 @@ Each example reads the key and model from environment variables.
 The following is a Bash example. In PowerShell, use `curl.exe` with PowerShell quoting, or use the Python example.
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/chat/completions \
+curl -sS https://gateway.example.com/v1/chat/completions \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d "{
@@ -57,7 +57,7 @@ import os
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-base_url = os.environ.get("TOKAMAK_BASE_URL", "https://api.tokamak.sh/v1")
+base_url = os.environ.get("TOKAMAK_BASE_URL", "https://gateway.example.com/v1")
 payload = {
     "model": os.environ["TOKAMAK_MODEL"],
     "messages": [{"role": "user", "content": "Say hello."}],
@@ -85,7 +85,7 @@ except HTTPError as error:
 Run this in Node.js with built-in `fetch`. Keep it on your server or trusted local machine.
 
 ```javascript
-const baseURL = process.env.TOKAMAK_BASE_URL ?? "https://api.tokamak.sh/v1";
+const baseURL = process.env.TOKAMAK_BASE_URL ?? "https://gateway.example.com/v1";
 const apiKey = process.env.TOKAMAK_API_KEY;
 const model = process.env.TOKAMAK_MODEL;
 if (!apiKey || !model) throw new Error("Set TOKAMAK_API_KEY and TOKAMAK_MODEL");

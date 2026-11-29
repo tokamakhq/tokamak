@@ -224,7 +224,7 @@ New-Item -ItemType Directory -Path $migrate_configDir -Force | Out-Null
 
 # Write old-style config whose api_endpoint is the leaked web URL
 $oldConfig = @{
-    api_endpoint    = "https://tokamak.sh"
+    api_endpoint    = "https://dev.example.com"
     api_key         = "old_test_key"
     default_model   = "old-model"
     email           = "old@test.sh"
@@ -241,9 +241,9 @@ try {
 } catch {}
 
 $migratedConfig = Get-Content (Join-Path $migrate_configDir "config.json") -Raw -ErrorAction SilentlyContinue
-if ($migratedConfig -like "*api.tokamak.sh*") {
-    Test-Pass "config migration updated tokamak.sh to api.tokamak.sh"
-} elseif ($migratedConfig -like '*https://tokamak.sh"*') {
+if ($migratedConfig -like "*api-dev.example.com*") {
+    Test-Pass "config migration updated the leaked web URL to its API URL"
+} elseif ($migratedConfig -like '*https://dev.example.com"*') {
     Test-Skip "config migration on version" "migration may only trigger on auth"
 } else {
     Test-Skip "config migration" "config content unchanged"
@@ -256,7 +256,7 @@ Start-Suite "Mock Auth -- URL Resolution"
 $resolverSrc = Get-Content (Join-Path $Script:CliDir "src\urls.rs") -Raw
 Assert-Contains $resolverSrc "localhost" "resolver handles localhost"
 Assert-Contains $resolverSrc "dev.example.com" "resolver handles dev environment"
-Assert-Contains $resolverSrc "api.tokamak.sh" "resolver handles production"
+Assert-Contains $resolverSrc "custom_urls" "resolver uses a self-hosted host as given"
 
 # -- Cleanup ----------------------------------------------------------
 

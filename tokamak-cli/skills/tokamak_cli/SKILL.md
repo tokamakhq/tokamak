@@ -43,7 +43,7 @@ are independent of inference keys and require deployment enablement.
 | `tokamak org list` / `org current` / `org switch <name-or-id>` | List saved organization credentials, show the active payer, or switch the payer for new launches (also `tokamak switch <name-or-id>`); running clients keep theirs. |
 | `tokamak status` | Show local config plus live API probe: API URL, credentials, build version, reachability, auth status, latency, model count, local Claude auth, newer CLI release. The model reads `none yet (chosen at first launch)` until an agent's first launch saves one. Option: `--timeout-ms <ms>`. |
 | `tokamak version` | Show CLI version. |
-| `tokamak update` | Update CLI to latest version. Downloads from `https://tokamak.sh/cli/manifest.json`. On Windows, the update is staged and applied after the process exits. |
+| `tokamak update` | Update CLI to latest version. Downloads from the latest GitHub Release of `tokamakhq/tokamak` (or `TOKAMAK_RELEASES_URL`). On Windows, the update is staged and applied after the process exits. |
 | `tokamak uninstall` | Remove the Tokamak CLI. Options: `--force` (skip confirmation), `--purge` (also remove all data and config). |
 
 ### Configuration (`tokamak config`)

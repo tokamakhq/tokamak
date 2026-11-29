@@ -14,11 +14,11 @@ use std::process::{Command, Output};
 const BINARY: &str = "tokamak-windows-x64.exe";
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
-/// Serve the manifest and the single binary part. A localhost API endpoint
-/// maps to the web URL http://localhost:3001 (`urls::get_web_url`), so the
-/// mock has to own that port.
-fn serve(manifest: String, part: Vec<u8>) -> Option<()> {
-    let listener = TcpListener::bind("127.0.0.1:3001").ok()?;
+/// Serve the manifest and the binary as a release source, on a free loopback
+/// port; the CLI is pointed at it with TOKAMAK_RELEASES_URL. Returns its URL.
+fn serve(manifest: String, binary: Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
@@ -36,8 +36,8 @@ fn serve(manifest: String, part: Vec<u8>) -> Option<()> {
             }
             let path = line.split_whitespace().nth(1).unwrap_or("");
             let (status, body): (&str, &[u8]) = match path {
-                "/cli/manifest.json" => ("200 OK", manifest.as_bytes()),
-                p if p == format!("/cli/{BINARY}.part-00") => ("200 OK", &part),
+                "/manifest.json" => ("200 OK", manifest.as_bytes()),
+                p if p == format!("/{BINARY}") => ("200 OK", &binary),
                 _ => ("404 Not Found", b"not found"),
             };
             let _ = write!(
@@ -48,7 +48,7 @@ fn serve(manifest: String, part: Vec<u8>) -> Option<()> {
             let _ = writer.write_all(body);
         }
     });
-    Some(())
+    url
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -59,12 +59,13 @@ fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn run(exe: &Path, home: &Path, args: &[&str]) -> Output {
+fn run(exe: &Path, home: &Path, releases_url: &str, args: &[&str]) -> Output {
     Command::new(exe)
         .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("TOKAMAK_BAND", "prod")
+        .env("TOKAMAK_RELEASES_URL", releases_url)
         .env_remove("TOKAMAK_API_KEY")
         .env_remove("TOKAMAK_BASE_URL")
         .env_remove("TOKAMAK_SKIP_AUTO_UPDATE")
@@ -102,23 +103,20 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
     let root = home.path().join(".tokamak");
     let bin = root.join("bin");
 
-    let version_output = run(&built, home.path(), &["--version"]);
+    let version_output = run(&built, home.path(), "http://127.0.0.1:9", &["--version"]);
     let version = String::from_utf8_lossy(&version_output.stdout)
         .trim()
         .to_string();
     assert!(!version.is_empty(), "{}", text(&version_output));
 
     let manifest = format!(
-        r#"{{"version": "{version}", "{BINARY}": 1, "sha256_{BINARY}": "{}"}}"#,
+        r#"{{"version": "{version}", "sha256_{BINARY}": "{}"}}"#,
         sha256(&bytes)
     );
-    if serve(manifest, bytes.clone()).is_none() {
-        eprintln!("skipped: port 3001 is in use");
-        return;
-    }
+    let releases = serve(manifest, bytes.clone());
 
     // An install from before the layout: a real bin directory with the exe
-    // and an npm-era wrapper, and a config whose endpoint is the mock.
+    // and an npm-era wrapper, and a saved config.
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("tokamak.exe"), &bytes).unwrap();
     std::fs::write(bin.join("tokamak.cmd"), "@echo off\r\n").unwrap();
@@ -131,6 +129,7 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
     let first = run(
         &bin.join("tokamak.exe"),
         home.path(),
+        &releases,
         &["update", "--force"],
     );
     assert!(first.status.success(), "{}", text(&first));
@@ -141,7 +140,12 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
     );
     assert!(is_junction(&bin), "bin was not migrated to a junction");
     assert!(!bin.join("tokamak.cmd").exists());
-    let after_first = run(&bin.join("tokamak.exe"), home.path(), &["--version"]);
+    let after_first = run(
+        &bin.join("tokamak.exe"),
+        home.path(),
+        &releases,
+        &["--version"],
+    );
     assert_eq!(String::from_utf8_lossy(&after_first.stdout).trim(), version);
     let versions = root.join("versions");
     assert!(versions.join(&version).join("tokamak.exe").exists());
@@ -151,6 +155,7 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
     let second = run(
         &bin.join("tokamak.exe"),
         home.path(),
+        &releases,
         &["update", "--force"],
     );
     assert!(second.status.success(), "{}", text(&second));
@@ -167,7 +172,12 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
         "{left:?}"
     );
     assert_eq!(left.len(), 2, "{left:?}");
-    let after_second = run(&bin.join("tokamak.exe"), home.path(), &["--version"]);
+    let after_second = run(
+        &bin.join("tokamak.exe"),
+        home.path(),
+        &releases,
+        &["--version"],
+    );
     assert_eq!(
         String::from_utf8_lossy(&after_second.stdout).trim(),
         version

@@ -44,8 +44,8 @@ Assert-Contains $configSrc "created_at" "config interface has created_at"
 Start-Suite "Config -- Migration Logic"
 
 Assert-Contains $configSrc "DEPRECATED_ENDPOINTS" "config has deprecated endpoint mapping"
-Assert-Contains $configSrc "https://tokamak.sh" "migrates from tokamak.sh"
-Assert-Contains $configSrc "api.tokamak.sh" "migrates to api.tokamak.sh"
+Assert-Contains $configSrc "https://dev.example.com" "migrates a leaked web URL"
+Assert-Contains $configSrc "https://api-dev.example.com" "migrates it to the API URL"
 Assert-Contains $configSrc "CURRENT_CONFIG_VERSION" "config has version tracking"
 
 Start-Suite "Config -- Config File Permissions"

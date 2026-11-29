@@ -45,7 +45,7 @@ Most requests in a working session do not need the strongest model. In a coding 
 2. **Name the model.**
 
    ```bash
-   curl -sS https://api.tokamak.sh/v1/chat/completions \
+   curl -sS https://gateway.example.com/v1/chat/completions \
      -H "Authorization: Bearer $TOKAMAK_API_KEY" \
      -H "Content-Type: application/json" \
      -D - \
@@ -56,7 +56,7 @@ Most requests in a working session do not need the strongest model. In a coding 
    For a coding agent, launch it with `tokamak launch claude --model tokamak/auto`, or with the equivalent command for your tool.
 3. **See what served you.** The response carries `X-Tokamak-Routed-Model`. The request appears in **Analytics › Requests** with an `auto` badge, and the **Auto routing** tab of Analytics (Advanced view) sums all of them.
 
-Use your deployment's gateway address in place of `api.tokamak.sh`.
+Use your deployment's gateway address in place of `gateway.example.com`.
 
 ## Good to know
 

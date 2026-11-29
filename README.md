@@ -10,8 +10,8 @@ Point an OpenAI or Anthropic SDK (or a coding agent) at Tokamak and route to any
 streaming, per-key auth, RBAC, prepaid credits, cost computation, usage limits and budgets, guardrails, data
 capture and full observability. Self-host with Docker Compose.
 
-[![Site](https://img.shields.io/badge/site-tokamak.sh-8B5CF6?style=flat-square)](https://tokamak.sh)
-[![Docs](https://img.shields.io/badge/docs-tokamak.sh%2Fdocs-8B5CF6?style=flat-square)](https://tokamak.sh/docs)
+[![Source](https://img.shields.io/badge/source-tokamakhq%2Ftokamak-8B5CF6?style=flat-square&logo=github)](https://github.com/tokamakhq/tokamak)
+[![Docs](https://img.shields.io/badge/docs-in%20this%20repo-8B5CF6?style=flat-square)](./tokamak-docs/content/docs)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](./docs/deployment.md)
@@ -270,7 +270,7 @@ Rust projects use their own module and dependency files.
 | [`tokamak-services/AGENTS.md`](./tokamak-services/AGENTS.md) | The backend contract for coding agents: R1–R12, non-negotiable |
 | [`tokamak-cli/README.md`](./tokamak-cli/README.md) | CLI reference; [launch reference](./tokamak-cli/docs/launch-command.md) for each coding client |
 | [`tokamak-docs/README.md`](./tokamak-docs/README.md) | Maintaining the public site and its onboarding map |
-| <https://tokamak.sh/docs> | Public documentation site |
+| [`tokamak-docs/content/docs/`](./tokamak-docs/content/docs) | The documentation site content (user guides, API reference, integrations) |
 
 Frequently needed backend references: [configuration contract](tokamak-services/docs/reference/configuration-contract.md),
 [budgets](tokamak-services/docs/architecture/usage-budgets.md),
@@ -289,7 +289,3 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). Security issues: [SECURITY.md](./SECUR
 ## License
 
 Tokamak is licensed under the [MIT License](./LICENSE).
-
-<div align="center">
-<sub><a href="https://tokamak.sh">tokamak.sh</a></sub>
-</div>

@@ -111,18 +111,17 @@ pub struct MigrationResult {
 }
 
 // Order matters: entries are checked first to last and the first match wins.
-// Note "https://api.tokamak.sh" does not start with "https://tokamak.sh", so a
-// correct endpoint is never rewritten by the web-URL self-heal entries.
+// Note "https://api-dev.example.com" does not start with
+// "https://dev.example.com", so a correct endpoint is never rewritten by these
+// web-URL self-heal entries.
 //
 // Matching is on host boundaries, not a bare prefix. The TS original used
 // endpoint.startsWith(oldUrl), which also swallowed anything that merely began
-// with those characters — "https://tokamak.sh.evil.example" is not tokamak.sh,
-// but it starts with it, and was silently rewritten to api.tokamak.sh. See
-// matches_deprecated_endpoint.
+// with those characters — "https://dev.example.com.evil.example" is not
+// dev.example.com, but it starts with it. See matches_deprecated_endpoint.
 const DEPRECATED_ENDPOINTS: [(&str, &str); 3] = [
-    // Self-heal configs written before the installer/auth fix, where the *web*
-    // URL leaked into api_endpoint.
-    ("https://tokamak.sh", "https://api.tokamak.sh"),
+    // Self-heal configs where the *web* URL leaked into api_endpoint.
+    ("http://localhost:3001", "http://localhost:8080"),
     ("https://dev.example.com", "https://api-dev.example.com"),
     ("https://stag.example.com", "https://api-stag.example.com"),
 ];
@@ -132,8 +131,8 @@ const DEPRECATED_ENDPOINTS: [(&str, &str); 3] = [
 /// True for the URL itself and for anything below it — a port, a path, a query
 /// — but not for a different host that happens to share the leading
 /// characters. Without the boundary check a custom endpoint like
-/// "https://tokamak.sh.evil.example" matched "https://tokamak.sh" and was
-/// rewritten out from under the user.
+/// "https://dev.example.com.evil.example" matched "https://dev.example.com"
+/// and was rewritten out from under the user.
 fn matches_deprecated_endpoint(endpoint: &str, old_url: &str) -> bool {
     let Some(rest) = endpoint.strip_prefix(old_url) else {
         return false;
@@ -565,13 +564,13 @@ pub mod tests {
     fn individual_env_vars_override_file_fields() {
         let _home = isolated_home();
         write_config(
-            r#"{"api_endpoint":"https://api.tokamak.sh","api_key":"sk_file","user_id":"123","default_model":"m","email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
+            r#"{"api_endpoint":"https://api-dev.example.com","api_key":"sk_file","user_id":"123","default_model":"m","email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );
         std::env::set_var("TOKAMAK_API_KEY", "sk_env_only");
         let config = load_tokamak_config().unwrap();
         assert_eq!(config.api_key, "sk_env_only");
         assert_eq!(config.user_id, None);
-        assert_eq!(config.api_endpoint, "https://api.tokamak.sh");
+        assert_eq!(config.api_endpoint, "https://api-dev.example.com");
         std::env::remove_var("TOKAMAK_API_KEY");
 
         std::env::set_var("TOKAMAK_BASE_URL", "https://override.example.test");
@@ -602,13 +601,13 @@ pub mod tests {
     fn migration_rewrites_deprecated_endpoints_and_backfills_v5_defaults() {
         let _home = isolated_home();
         write_config(
-            r#"{"api_endpoint":"https://tokamak.sh","api_key":"sk","default_model":"m","sonnet_model":"sonnet-x","email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
+            r#"{"api_endpoint":"https://dev.example.com","api_key":"sk","default_model":"m","sonnet_model":"sonnet-x","email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );
         let result = migrate_config();
         assert!(result.migrated);
-        assert!(result
-            .changes
-            .contains(&"api_endpoint: https://tokamak.sh -> https://api.tokamak.sh".to_string()));
+        assert!(result.changes.contains(
+            &"api_endpoint: https://dev.example.com -> https://api-dev.example.com".to_string()
+        ));
         assert!(result
             .changes
             .contains(&"config_version: added (v5)".to_string()));
@@ -629,7 +628,7 @@ pub mod tests {
             .contains(&"auto_compact_pct: added (80)".to_string()));
 
         let migrated = load_saved_tokamak_config().unwrap();
-        assert_eq!(migrated.api_endpoint, "https://api.tokamak.sh");
+        assert_eq!(migrated.api_endpoint, "https://api-dev.example.com");
         assert_eq!(migrated.config_version, Some(5));
         assert_eq!(migrated.claude_subagent_model.as_deref(), Some("sonnet-x"));
         assert_eq!(migrated.claude_timeout_ms, Some(3_000_000));
@@ -645,7 +644,7 @@ pub mod tests {
     fn migration_operates_on_the_saved_file_even_under_the_env_bypass() {
         let _home = isolated_home();
         write_config(
-            r#"{"api_endpoint":"https://tokamak.sh","api_key":"sk_saved","default_model":"m","email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
+            r#"{"api_endpoint":"https://dev.example.com","api_key":"sk_saved","default_model":"m","email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );
         std::env::set_var("TOKAMAK_API_KEY", "sk_env");
         std::env::set_var("TOKAMAK_BASE_URL", "https://api.example.com");
@@ -657,20 +656,22 @@ pub mod tests {
         // The saved credentials and endpoint migration are intact — nothing
         // env-synthesized leaked to disk.
         assert_eq!(migrated.api_key, "sk_saved");
-        assert_eq!(migrated.api_endpoint, "https://api.tokamak.sh");
+        assert_eq!(migrated.api_endpoint, "https://api-dev.example.com");
     }
 
     #[test]
     fn migration_self_heals_a_leaked_web_url_but_never_a_correct_endpoint() {
         let _home = isolated_home();
         write_config(
-            r#"{"config_version":5,"api_endpoint":"https://tokamak.sh","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
+            r#"{"config_version":5,"api_endpoint":"https://dev.example.com","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );
         let result = migrate_config();
         assert!(result.migrated);
         assert_eq!(
             result.changes,
-            vec!["api_endpoint: https://tokamak.sh -> https://api.tokamak.sh".to_string()]
+            vec![
+                "api_endpoint: https://dev.example.com -> https://api-dev.example.com".to_string()
+            ]
         );
 
         // Correct endpoint untouched.
@@ -682,7 +683,7 @@ pub mod tests {
     fn unknown_keys_survive_a_load_save_cycle() {
         let _home = isolated_home();
         write_config(
-            r#"{"config_version":5,"api_endpoint":"https://api.tokamak.sh","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":1,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z","future_field":{"nested":true}}"#,
+            r#"{"config_version":5,"api_endpoint":"https://api-dev.example.com","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":1,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z","future_field":{"nested":true}}"#,
         );
         let config = load_saved_tokamak_config().unwrap();
         save_tokamak_config(&config).unwrap();
@@ -695,7 +696,7 @@ pub mod tests {
     fn update_target_is_the_saved_file_even_under_the_env_bypass() {
         let _home = isolated_home();
         write_config(
-            r#"{"config_version":5,"api_endpoint":"https://api.tokamak.sh","api_key":"sk_saved","key_id":"key_real","default_model":"saved/model","email":"real@example.com","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
+            r#"{"config_version":5,"api_endpoint":"https://api-dev.example.com","api_key":"sk_saved","key_id":"key_real","default_model":"saved/model","email":"real@example.com","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );
         std::env::set_var("TOKAMAK_API_KEY", "sk_env");
         std::env::set_var("TOKAMAK_BASE_URL", "https://api.example.com");
@@ -738,7 +739,7 @@ pub mod tests {
         std::fs::create_dir_all(config_file()).unwrap();
 
         let config = TokamakConfig {
-            api_endpoint: "https://api.tokamak.sh".to_string(),
+            api_endpoint: "https://api-dev.example.com".to_string(),
             api_key: "sk".to_string(),
             default_model: "m".to_string(),
             email: "a@b.c".to_string(),
@@ -749,7 +750,7 @@ pub mod tests {
         assert!(err.contains("Could not write"), "unexpected error: {err}");
 
         assert!(save_full_config(SaveFullConfigParams {
-            api_endpoint: "https://api.tokamak.sh".to_string(),
+            api_endpoint: "https://api-dev.example.com".to_string(),
             api_key: "sk".to_string(),
             key_id: None,
             key_expires_at: None,
@@ -782,7 +783,7 @@ pub mod tests {
         use std::os::unix::fs::PermissionsExt;
         let _home = isolated_home();
         save_full_config(SaveFullConfigParams {
-            api_endpoint: "https://api.tokamak.sh".to_string(),
+            api_endpoint: "https://api-dev.example.com".to_string(),
             api_key: "sk".to_string(),
             key_id: None,
             key_expires_at: None,
@@ -819,7 +820,7 @@ pub mod tests {
         );
 
         save_full_config(SaveFullConfigParams {
-            api_endpoint: "https://api.tokamak.sh".to_string(),
+            api_endpoint: "https://api-dev.example.com".to_string(),
             api_key: "sk".to_string(),
             key_id: None,
             key_expires_at: None,
@@ -848,64 +849,64 @@ pub mod tests {
     fn only_the_deprecated_host_itself_is_rewritten() {
         // The deprecated hosts, and anything genuinely below them.
         assert!(matches_deprecated_endpoint(
-            "https://tokamak.sh",
-            "https://tokamak.sh"
+            "https://dev.example.com",
+            "https://dev.example.com"
         ));
         assert!(matches_deprecated_endpoint(
-            "https://tokamak.sh/v1",
-            "https://tokamak.sh"
+            "https://dev.example.com/v1",
+            "https://dev.example.com"
         ));
         assert!(matches_deprecated_endpoint(
-            "https://tokamak.sh:8080",
-            "https://tokamak.sh"
+            "https://dev.example.com:8080",
+            "https://dev.example.com"
         ));
         assert!(matches_deprecated_endpoint(
-            "https://tokamak.sh?x=1",
-            "https://tokamak.sh"
+            "https://dev.example.com?x=1",
+            "https://dev.example.com"
         ));
 
         // Different hosts that share the leading characters.
         assert!(!matches_deprecated_endpoint(
-            "https://tokamak.sh.evil.example",
-            "https://tokamak.sh"
+            "https://dev.example.com.evil.example",
+            "https://dev.example.com"
         ));
         assert!(!matches_deprecated_endpoint(
-            "https://api.tokamak.sh",
-            "https://tokamak.sh"
+            "https://api-dev.example.com",
+            "https://dev.example.com"
         ));
 
         // And end to end through the migration: a lookalike host survives.
         let _home = isolated_home();
         write_config(
-            r#"{"config_version":5,"api_endpoint":"https://tokamak.sh.evil.example","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
+            r#"{"config_version":5,"api_endpoint":"https://dev.example.com.evil.example","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );
         let result = migrate_config();
         assert!(
             !result.migrated,
-            "a host that only looks like tokamak.sh must be left alone, got {:?}",
+            "a host that only looks like dev.example.com must be left alone, got {:?}",
             result.changes
         );
         assert_eq!(
             load_saved_tokamak_config().unwrap().api_endpoint,
-            "https://tokamak.sh.evil.example"
+            "https://dev.example.com.evil.example"
         );
 
         // While the real deprecated host is still healed.
         write_config(
-            r#"{"config_version":5,"api_endpoint":"https://tokamak.sh","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
+            r#"{"config_version":5,"api_endpoint":"https://dev.example.com","api_key":"sk","default_model":"m","claude_subagent_model":"m","claude_timeout_ms":3000000,"claude_disable_nonessential_traffic":true,"claude_disable_experimental_betas":true,"auto_compact_pct":80,"email":"a@b.c","logging_enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}"#,
         );
         let result = migrate_config();
         assert!(result.migrated);
         assert_eq!(
             load_saved_tokamak_config().unwrap().api_endpoint,
-            "https://api.tokamak.sh"
+            "https://api-dev.example.com"
         );
     }
 
     #[test]
     fn expiry_warning_matches_the_ts_thresholds() {
         let base = TokamakConfig {
-            api_endpoint: "https://api.tokamak.sh".to_string(),
+            api_endpoint: "https://api-dev.example.com".to_string(),
             api_key: "sk_live_x".to_string(),
             default_model: "m".to_string(),
             email: "dev@tokamak.local".to_string(),

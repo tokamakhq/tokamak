@@ -23,7 +23,7 @@
 // Environment:
 //   MOCK_PORT     — port to listen on (default: 18932)
 //   MOCK_API_KEY  — accepted API key (default: "tok_e2e_mock_key")
-//   MOCK_EMAIL    — user email (default: "e2e@test.tokamak.sh")
+//   MOCK_EMAIL    — user email (default: "e2e@test.example.com")
 // ──────────────────────────────────────────────────────────────────────
 
 import http from "node:http";
@@ -33,11 +33,11 @@ const workloadRuns = new Map();
 
 const PORT = parseInt(process.argv[2] || process.env.MOCK_PORT || "18932", 10);
 const MOCK_API_KEY = process.env.MOCK_API_KEY || "tok_e2e_mock_key";
-const MOCK_EMAIL = process.env.MOCK_EMAIL || "e2e@test.tokamak.sh";
+const MOCK_EMAIL = process.env.MOCK_EMAIL || "e2e@test.example.com";
 
 // A valid-looking JWT with base64url-encoded segments
 // Header: {"alg":"HS256","typ":"JWT"}
-// Payload: {"sub":"e2e-user","email":"e2e@test.tokamak.sh","preferred_username":"e2e-user","iat":1700000000,"exp":2700000000}
+// Payload: {"sub":"e2e-user","email":"e2e@test.example.com","preferred_username":"e2e-user","iat":1700000000,"exp":2700000000}
 const MOCK_ACCESS_TOKEN = [
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
   Buffer.from(

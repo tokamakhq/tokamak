@@ -28,7 +28,6 @@ use crate::process::{
     get_installed_command_version, install_claude_via_native_installer, install_npm_tool,
     resolve_command_path,
 };
-use crate::urls::get_web_url;
 use crate::version::CLAUDE_CODE_PINNED_VERSION;
 
 pub const CLAUDE_CODE_PACKAGE: &str = "@anthropic-ai/claude-code";
@@ -158,21 +157,14 @@ fn first_non_empty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-fn manifest_url(web_url: &str) -> String {
-    format!("{}/cli/manifest.json", web_url.trim_end_matches('/'))
+/// The pin rides in the release manifest, so it is read from the release
+/// source (`crate::release`), whatever API endpoint the CLI is logged in to.
+fn manifest_url() -> String {
+    crate::release::manifest_url(&crate::release::releases_url())
 }
 
-fn web_url_for(api_endpoint: Option<&str>) -> String {
-    api_endpoint
-        .map(get_web_url)
-        .unwrap_or_else(|| crate::band::current().web_url().to_string())
-}
-
-fn fetch_manifest_pin(
-    web_url: &str,
-    fetch_manifest: &dyn Fn(&str) -> Option<Value>,
-) -> Option<String> {
-    let manifest = fetch_manifest(&manifest_url(web_url))?;
+fn fetch_manifest_pin(fetch_manifest: &dyn Fn(&str) -> Option<Value>) -> Option<String> {
+    let manifest = fetch_manifest(&manifest_url())?;
     first_non_empty(manifest.get("claude_code_version").and_then(Value::as_str))
 }
 
@@ -375,11 +367,11 @@ fn default_manifest_fetch(url: &str) -> Option<Value> {
 
 /// Start resolving the manifest the pin reads, so a request it needs runs
 /// alongside the launch's `/v1/models` request instead of after it.
-pub fn prefetch_manifest(api_endpoint: Option<&str>) {
+pub fn prefetch_manifest(_api_endpoint: Option<&str>) {
     if cfg!(test) {
         return;
     }
-    let url = manifest_url(&web_url_for(api_endpoint));
+    let url = manifest_url();
     std::thread::spawn(move || {
         default_manifest_fetch(&url);
     });
@@ -389,11 +381,11 @@ pub fn prefetch_manifest(api_endpoint: Option<&str>) {
 /// reach the manifest degrades to the baked-in constant so launches stay
 /// offline-safe.
 pub fn resolve_claude_pinned_version(
-    api_endpoint: Option<&str>,
+    _api_endpoint: Option<&str>,
     override_version: Option<&str>,
 ) -> ResolvedClaudePin {
     resolve_claude_pinned_version_with(
-        api_endpoint,
+        _api_endpoint,
         override_version,
         std::env::var("TOKAMAK_CLAUDE_VERSION").ok().as_deref(),
         &default_manifest_fetch,
@@ -401,7 +393,7 @@ pub fn resolve_claude_pinned_version(
 }
 
 pub fn resolve_claude_pinned_version_with(
-    api_endpoint: Option<&str>,
+    _api_endpoint: Option<&str>,
     override_version: Option<&str>,
     env_version: Option<&str>,
     fetch_manifest: &dyn Fn(&str) -> Option<Value>,
@@ -415,9 +407,7 @@ pub fn resolve_claude_pinned_version_with(
         };
     }
 
-    let web_url = web_url_for(api_endpoint);
-
-    if let Some(version) = fetch_manifest_pin(&web_url, fetch_manifest) {
+    if let Some(version) = fetch_manifest_pin(fetch_manifest) {
         return ResolvedClaudePin {
             version,
             source: PinSource::Manifest,
@@ -620,11 +610,14 @@ mod tests {
     #[test]
     fn resolve_reads_the_manifest_then_falls_back_to_the_constant() {
         let manifest_fetch = |url: &str| -> Option<Value> {
-            assert_eq!(url, "https://tokamak.sh/cli/manifest.json");
+            assert_eq!(
+                url,
+                "https://github.com/tokamakhq/tokamak/releases/latest/download/manifest.json"
+            );
             Some(json!({ "version": "2.5.0", "claude_code_version": "2.1.140" }))
         };
         let resolved = resolve_claude_pinned_version_with(
-            Some("https://api.tokamak.sh"),
+            Some("https://gateway.example.com"),
             None,
             None,
             &manifest_fetch,
@@ -645,7 +638,7 @@ mod tests {
 
     // ── The manifest copy on disk ──
 
-    const URL: &str = "https://tokamak.example.test/cli/manifest.json";
+    const URL: &str = "https://tokamak.example.test/manifest.json";
 
     /// A fetcher that records each call's etag and answers `outcome`.
     fn recording(
@@ -705,7 +698,7 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         // Another URL (another band) never reads this copy.
-        assert!(read_cached_manifest(&path, "https://other.test/cli/manifest.json").is_none());
+        assert!(read_cached_manifest(&path, "https://other.test/manifest.json").is_none());
     }
 
     #[test]
@@ -798,12 +791,12 @@ mod tests {
         assert_eq!(pin_of(manifest).as_deref(), Some("2.1.290"));
 
         // Nothing on disk and no server: the caller falls back to the constant.
-        let empty = manifest_cache_path(dir.path(), "https://absent.test/cli/manifest.json");
+        let empty = manifest_cache_path(dir.path(), "https://absent.test/manifest.json");
         let (fetch, _) = recording(ManifestFetch::Failed);
         let fetch: ManifestFetcher = Arc::new(move |_, etag, timeout| fetch(URL, etag, timeout));
         assert!(cached_manifest(
             &empty,
-            "https://absent.test/cli/manifest.json",
+            "https://absent.test/manifest.json",
             old,
             fetch,
             &no_background
@@ -852,10 +845,10 @@ mod tests {
     fn conditional_fetch_reads_a_body_a_not_modified_and_a_failure() {
         use crate::testutil::{json as reply, serve};
         let server = serve(|req| {
-            assert_eq!(req.path, "/cli/manifest.json");
+            assert_eq!(req.path, "/manifest.json");
             reply(200, r#"{"claude_code_version":"2.1.283"}"#)
         });
-        let url = format!("{}/cli/manifest.json", server.url);
+        let url = format!("{}/manifest.json", server.url);
         match conditional_manifest_fetch(&url, None, Duration::from_secs(2)) {
             ManifestFetch::Fetched { manifest, .. } => {
                 assert_eq!(manifest["claude_code_version"], "2.1.283")
@@ -865,7 +858,7 @@ mod tests {
         let not_modified = serve(|_| reply(304, ""));
         assert_eq!(
             conditional_manifest_fetch(
-                &format!("{}/cli/manifest.json", not_modified.url),
+                &format!("{}/manifest.json", not_modified.url),
                 Some("\"abc\""),
                 Duration::from_secs(2)
             ),
@@ -873,7 +866,7 @@ mod tests {
         );
         assert_eq!(
             conditional_manifest_fetch(
-                "http://127.0.0.1:1/cli/manifest.json",
+                "http://127.0.0.1:1/manifest.json",
                 None,
                 Duration::from_secs(2)
             ),

@@ -51,8 +51,8 @@ suite "Config — Migration Logic"
 
 # Verify deprecated endpoint migration
 assert_contains "$CONFIG_SRC" "DEPRECATED_ENDPOINTS" "config has deprecated endpoint mapping"
-assert_contains "$CONFIG_SRC" "https://tokamak.sh" "migrates from tokamak.sh"
-assert_contains "$CONFIG_SRC" "api.tokamak.sh" "migrates to api.tokamak.sh"
+assert_contains "$CONFIG_SRC" "https://dev.example.com" "migrates a leaked web URL"
+assert_contains "$CONFIG_SRC" "https://api-dev.example.com" "migrates it to the API URL"
 assert_contains "$CONFIG_SRC" "CURRENT_CONFIG_VERSION" "config has version tracking"
 
 suite "Config — Config File Permissions"

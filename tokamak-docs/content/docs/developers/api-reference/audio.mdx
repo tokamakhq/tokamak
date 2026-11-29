@@ -10,7 +10,7 @@ Use your Tokamak inference key. Transcription models are priced per second (`aud
 ## Transcribe a file
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/audio/transcriptions \
+curl -sS https://gateway.example.com/v1/audio/transcriptions \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -F "model=openai/gpt-transcribe" \
   -F "file=@meeting.wav"
@@ -29,7 +29,7 @@ With the OpenAI SDK, only the base URL and the key change:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="https://api.tokamak.sh/v1", api_key=TOKAMAK_API_KEY)
+client = OpenAI(base_url="https://gateway.example.com/v1", api_key=TOKAMAK_API_KEY)
 with open("meeting.wav", "rb") as f:
     t = client.audio.transcriptions.create(model="openai/gpt-transcribe", file=f)
 print(t.text, t.usage.seconds)

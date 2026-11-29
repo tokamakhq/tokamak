@@ -18,7 +18,7 @@ See the [authentication guide](/developers/developer-guide/authentication) for k
 ## Example
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/models \
+curl -sS https://gateway.example.com/v1/models \
   -H "Authorization: Bearer $TOKAMAK_API_KEY"
 ```
 
@@ -29,7 +29,7 @@ A successful response contains the deployed model list in `data`.
 `GET /v1/me/identity` reads the current authenticated identity:
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/me/identity \
+curl -sS https://gateway.example.com/v1/me/identity \
   -H "Authorization: Bearer $TOKAMAK_API_KEY"
 ```
 

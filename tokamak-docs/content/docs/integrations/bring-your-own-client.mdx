@@ -18,7 +18,7 @@ This is the flagship way to use Tokamak: keep your code, swap the base URL and t
 Set two environment variables in your application:
 
 ```bash
-OPENAI_BASE_URL=https://api.tokamak.sh/v1
+OPENAI_BASE_URL=https://gateway.example.com/v1
 OPENAI_API_KEY=sk_live_your_tokamak_api_key
 ```
 
@@ -28,7 +28,7 @@ Then use your client as normal:
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://api.tokamak.sh/v1",
+    base_url="https://gateway.example.com/v1",
     api_key="sk_live_your_tokamak_api_key"
 )
 
@@ -42,7 +42,7 @@ response = client.chat.completions.create(
 import OpenAI from "openai";
 
 const client = new OpenAI({
-  baseURL: "https://api.tokamak.sh/v1",
+  baseURL: "https://gateway.example.com/v1",
   apiKey: "sk_live_your_tokamak_api_key",
 });
 
@@ -58,7 +58,7 @@ const response = await client.chat.completions.create({
 from anthropic import Anthropic
 
 client = Anthropic(
-    base_url="https://api.tokamak.sh",
+    base_url="https://gateway.example.com",
     api_key="sk_live_your_tokamak_api_key"
 )
 
@@ -84,7 +84,7 @@ Or create a key from the dashboard, or via the [API keys endpoint](/developers/a
 To see which models are available on your Tokamak instance:
 
 ```bash
-curl https://api.tokamak.sh/v1/models \
+curl https://gateway.example.com/v1/models \
   -H "Authorization: Bearer sk_live_..."
 ```
 

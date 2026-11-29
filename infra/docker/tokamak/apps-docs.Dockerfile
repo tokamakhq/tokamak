@@ -37,7 +37,7 @@ COPY --from=deps /repo /repo
 # Now copy the actual source code.
 COPY tokamak-docs tokamak-docs
 
-ARG NEXT_PUBLIC_MAIN_SITE_URL=https://tokamak.sh
+ARG NEXT_PUBLIC_MAIN_SITE_URL=http://localhost:3001
 ENV NEXT_PUBLIC_MAIN_SITE_URL=$NEXT_PUBLIC_MAIN_SITE_URL
 ENV BUILD_MODE=standalone
 

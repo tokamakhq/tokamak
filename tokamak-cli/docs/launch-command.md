@@ -79,7 +79,7 @@ version manifest and install/reconcile the client.
 The manifest is read from a private copy under the config directory
 (`cache/cli-manifest-<hash>.json`). A copy younger than 10 minutes is used with
 no request. An older one, up to 7 days, is used at once and refreshed in the
-background with `If-None-Match`, so a pin the server changes reaches the next
+background with `If-None-Match`, so a pin the release manifest changes reaches the next
 launch. With no copy, or one older than 7 days, the launch fetches the manifest
 first with a 2 s deadline. If that fails it uses the old copy, and if there is
 none it uses the built-in pin. Enforcement is unchanged: every launch compares
@@ -120,10 +120,10 @@ timeout and a 60 s limit on any single read or write. The launch probes also
 keep their overall deadlines: 5 s for the model list, 5 s for `/auth/me`, 2.5 s
 for org features and 2 s for the manifest. A failed or slow `/auth/me` only
 turns client telemetry off for that launch; it never blocks it. The pre-launch self-update check (6 h cooldown) reads
-its manifest with a 10 s deadline and each binary part with a 300 s one.
-Its web origin comes from the configured endpoint, including a `TOKAMAK_BASE_URL` login: a loopback gateway asks
-`http://localhost:3001`, not tokamak.sh. A self-hosted gateway on another host still resolves to the release host's band;
-set `TOKAMAK_DISABLE_AUTO_UPDATE=1` there.
+its manifest with a 10 s deadline and the binary download with a 300 s one.
+It reads the release source (`TOKAMAK_RELEASES_URL`, default the latest GitHub Release of
+`tokamakhq/tokamak`), never the gateway, so a self-hosted or air-gapped gateway needs
+`TOKAMAK_DISABLE_AUTO_UPDATE=1` or a mirror.
 
 The model list is not cached on disk. A cached list would skip the API-key
 check, and the org-features read, which is never cached because it decides

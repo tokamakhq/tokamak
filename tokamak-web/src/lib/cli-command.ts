@@ -9,7 +9,7 @@ import { apiOrigin } from "./api-origin";
 //
 // The band is read off the deployment's API origin, the same way the CLI maps
 // a URL back to a band, so the two can never disagree. Anything that is not a
-// known tokamak.sh host (a custom gateway, a local stack) is the plain
+// known band host (a custom gateway, a local stack) is the plain
 // `tokamak` binary pointed at that host with --api-url.
 const BAND_HOSTS: ReadonlyArray<readonly [hosts: readonly string[], command: string]> = [
   [["api-stag.example.com", "stag.example.com"], "tokamak-stag"],

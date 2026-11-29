@@ -36,7 +36,7 @@ every analytics page.
 ## Reporting an outcome
 
 ```bash
-curl -sS -X POST https://api.tokamak.sh/v1/outcomes \
+curl -sS -X POST https://gateway.example.com/v1/outcomes \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -171,7 +171,7 @@ jobs:
       - name: Report the outcome
         env:
           TOKAMAK_API_KEY: ${{ secrets.TOKAMAK_API_KEY }}
-          TOKAMAK_URL: https://api.tokamak.sh
+          TOKAMAK_URL: https://gateway.example.com
           PR: ${{ toJson(github.event.pull_request) }}
         run: |
           body=$(jq -n --argjson pr "$PR" --arg repo "$GITHUB_REPOSITORY" '{

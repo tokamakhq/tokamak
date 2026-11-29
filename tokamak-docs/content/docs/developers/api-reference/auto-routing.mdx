@@ -22,7 +22,7 @@ This page is the API contract. For the concepts, the settings and how to read th
 It works on every text endpoint: `/v1/chat/completions`, `/v1/messages` (including `count_tokens`) and `/v1/responses`.
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/chat/completions \
+curl -sS https://gateway.example.com/v1/chat/completions \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -D - \

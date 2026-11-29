@@ -34,8 +34,8 @@ tokamak status
 
 ![tokamak status with the environment pair](assets/launch-claude/01-env-pair-status.png)
 
-`Latest: (unknown)` and `Note: HTTP 404` are expected: the version check asks `http://localhost:3001/cli/manifest.json`,
-a port your stack does not serve. Older releases (verified with `v0.1.99`) ignore the environment pair in `status` and
+`Latest: (unknown)` and `Note: HTTP 404` are expected at the reviewed revision: the version check asked `http://localhost:3001/cli/manifest.json`,
+a port your stack does not serve (the CLI now reads its release source instead, see `TOKAMAK_RELEASES_URL`). Older releases (verified with `v0.1.99`) ignore the environment pair in `status` and
 print `none stored`; `tokamak usage` and `launch` read it in every release tried.
 
 ## 2. Choose a model
@@ -124,9 +124,9 @@ All inference went to the gateway only. Two other things can call out, and both 
 | Caller | What it does | Switch it off |
 |---|---|---|
 | Claude Code | Startup traffic to `api.anthropic.com` (telemetry, feature flags, release notes). It carries no Tokamak key and no inference. Observed: one run connected to `160.79.104.10:443` with the default settings. | `export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` before launching. With it, a run connected only to loopback. With saved credentials, `tokamak config set claude_disable_nonessential_traffic true` does the same. |
-| `tokamak` | Pre-launch self-update check against the release manifest. With a loopback gateway it now asks `http://localhost:3001` and finds nothing. With a non-loopback self-hosted host it still asks `tokamak.sh`, and a newer published release would be downloaded and installed. | `export TOKAMAK_DISABLE_AUTO_UPDATE=1` |
+| `tokamak` | Pre-launch self-update check against the release manifest. It asks the release source (the latest GitHub Release of `tokamakhq/tokamak`, or `TOKAMAK_RELEASES_URL`) whatever the gateway is, and a newer published release would be downloaded and installed. | `export TOKAMAK_DISABLE_AUTO_UPDATE=1` |
 
-The launch with no route to tokamak.sh or Anthropic was not tested (see the end of this page); the launcher's update and
+The launch with no route to the release source or Anthropic was not tested (see the end of this page); the launcher's update and
 manifest calls have short deadlines and failures are non-fatal by design.
 
 ## Saved credentials instead of the environment pair
@@ -203,10 +203,10 @@ Verified, one run each unless noted:
 - The saved-credentials path (`auth-token` on an `8xxx` gateway port, then `launch`), and the
   `claude_disable_nonessential_traffic` opt-in.
 - Network capture (`strace -e connect`) of five runs: inference and all Tokamak calls went to the gateway; the only other
-  destination was Claude Code's `api.anthropic.com` startup traffic when the opt-out was not set, and `tokamak.sh`
+  destination was Claude Code's `api.anthropic.com` startup traffic when the opt-out was not set, and the release host
   (self-update manifest, with a pre-fix CLI) when auto-update was enabled. With the opt-out and the fix, loopback only.
 - The release `v0.1.99` binary: `status` (ignores the environment pair), `usage` and `--check`. Its full launch was not run.
 
-Not verified: launching with no route to tokamak.sh or Anthropic (blocked network), an interactive Claude Code session, multi-turn tool use, `/model` picker contents, `--native`,
+Not verified: launching with no route to the release source or Anthropic (blocked network), an interactive Claude Code session, multi-turn tool use, `/model` picker contents, `--native`,
 `tokamak auth` browser approval, `auth-token` on the default port, Codex, OpenCode, Pi and the other agents, macOS and
 Windows, other Claude Code versions.

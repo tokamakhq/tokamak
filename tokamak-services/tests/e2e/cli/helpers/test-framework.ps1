@@ -232,7 +232,7 @@ function Initialize-TestConfig {
         opus_model       = "test-opus"
         sonnet_model     = "test-sonnet"
         haiku_model      = "test-haiku"
-        email            = "e2e@test.tokamak.sh"
+        email            = "e2e@test.example.com"
         logging_enabled  = $true
         project          = ""
         created_at       = "2025-01-01T00:00:00.000Z"
@@ -282,7 +282,7 @@ function Show-Summary {
 $Script:MockServerProcess = $null
 $Script:MockApiPort = 18932
 $Script:MockApiKey = "tok_e2e_mock_key"
-$Script:MockApiEmail = "e2e@test.tokamak.sh"
+$Script:MockApiEmail = "e2e@test.example.com"
 $Script:MockApiToken = ""
 
 # Start mock API server and wait for it to be ready

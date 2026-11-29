@@ -10,7 +10,7 @@ Set `stream: true` to receive incremental output. Use the stream format for your
 Replace `YOUR_MODEL_ID` with a compatible model from the [catalog](/developers/api-reference/models):
 
 ```bash
-curl -sS -N https://api.tokamak.sh/v1/chat/completions \
+curl -sS -N https://gateway.example.com/v1/chat/completions \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -65,7 +65,7 @@ So check for an error event in a stream even when the status was `200`. Errors t
 | Non-streaming | About 100 seconds from request to the complete answer |
 | Streaming, waiting for the provider's first answer | Tokamak starts the stream after 30 seconds, so the edge never cuts it; the silence limit below still applies |
 | Streaming, silence from the model | 5 minutes without any output from the provider, before or after its first token, ends the stream as failed |
-| Streaming, total | 60 minutes in Tokamak (`STREAM_TIMEOUT`); 15 minutes through api.tokamak.sh, the load balancer's limit |
+| Streaming, total | 60 minutes in Tokamak (`STREAM_TIMEOUT`); 15 minutes through a hosted gateway whose load balancer enforces that limit |
 
 ## Handle errors and cancellation
 

@@ -891,7 +891,7 @@ mod tests {
     #[test]
     fn shell_exports_require_native_routing_only_for_ordinary_pool_mode() {
         let config = crate::config::TokamakConfig {
-            api_endpoint: "https://api.tokamak.sh".into(),
+            api_endpoint: "https://gateway.example.com".into(),
             api_key: "test-only".into(),
             default_model: "catalog/chosen".into(),
             ..Default::default()

@@ -19,7 +19,7 @@ COPY --parents tokamak-web/package.json tokamak-docs/package.json packages/*/pac
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokamak/docs... --ignore-scripts
 COPY tokamak-docs tokamak-docs
-ARG NEXT_PUBLIC_MAIN_SITE_URL=https://tokamak.sh
+ARG NEXT_PUBLIC_MAIN_SITE_URL=http://localhost:3001
 ENV NEXT_PUBLIC_MAIN_SITE_URL=$NEXT_PUBLIC_MAIN_SITE_URL
 RUN BUILD_MODE=export pnpm --filter @tokamak/docs run build && \
     mv tokamak-docs/out /out
@@ -84,6 +84,10 @@ ARG TOKAMAK_FAKEAIRWALLEX_URL
 ARG TOKAMAK_CHECKOUT_ORIGINS
 ENV TOKAMAK_API_BASE_URL=$TOKAMAK_API_BASE_URL
 ENV ENVIRONMENT=$ENVIRONMENT
+# Optional: where the served install.sh / install.ps1 fetch the CLI from
+# (default: the latest GitHub Release of the open-source repository).
+ARG TOKAMAK_INSTALLER_RELEASES_URL
+ENV TOKAMAK_INSTALLER_RELEASES_URL=$TOKAMAK_INSTALLER_RELEASES_URL
 ENV TOKAMAK_STRIPE_ADAPTER=$TOKAMAK_STRIPE_ADAPTER
 ENV TOKAMAK_FAKESTRIPE_URL=$TOKAMAK_FAKESTRIPE_URL
 ENV TOKAMAK_FAKEAIRWALLEX_URL=$TOKAMAK_FAKEAIRWALLEX_URL
@@ -91,10 +95,7 @@ ENV TOKAMAK_CHECKOUT_ORIGINS=$TOKAMAK_CHECKOUT_ORIGINS
 
 WORKDIR /repo/tokamak-web
 
-# Select nginx download routes at build time, independently of Vite's installer
-# defaults. Empty/dev/stag builds retain local CLI serving; prod uses a fixed origin.
-RUN node tooling/cli-asset-routing.mjs "$ENVIRONMENT" /tmp/tokamak-cli-assets.conf && \
-    rm -rf dist && \
+RUN rm -rf dist && \
     find . -maxdepth 1 -name '*.tsbuildinfo' -delete && \
     pnpm run build
 
@@ -103,7 +104,6 @@ FROM nginx:alpine AS runner
 
 COPY tokamak-web/nginx.conf /etc/nginx/nginx.conf
 COPY tokamak-web/security-headers.conf /etc/nginx/security-headers.conf
-COPY --from=build /tmp/tokamak-cli-assets.conf /etc/nginx/tokamak-cli-assets/routes.conf
 COPY --from=docs /docs.conf /etc/nginx/tokamak-docs.conf
 COPY --from=docs /out /usr/share/nginx/html/docs
 COPY --from=build /repo/tokamak-web/dist /usr/share/nginx/html

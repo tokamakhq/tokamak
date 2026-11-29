@@ -69,7 +69,7 @@ cat > "$TEST_CONFIG_DIR/config.json" << EOF
   "opus_model": "test-model-setup",
   "sonnet_model": "test-model-setup",
   "haiku_model": "test-model-setup",
-  "email": "setup@test.tokamak.sh",
+  "email": "setup@test.example.com",
   "logging_enabled": true,
   "project": "",
   "created_at": "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
@@ -92,7 +92,7 @@ suite "Setup Flow — 4. Config Migration"
 # Create a v1-style config with old endpoint
 cat > "$TEST_CONFIG_DIR/config-v1.json" << EOF
 {
-  "api_endpoint": "https://tokamak.sh",
+  "api_endpoint": "https://dev.example.com",
   "api_key": "tok_old_key",
   "default_model": "old-model",
   "email": "old@test.sh",
@@ -104,7 +104,7 @@ EOF
 
 # Verify the migration source handles this
 MIGRATION_SRC=$(cat "$CLI_DIR/src/config.rs")
-assert_contains "$MIGRATION_SRC" "https://tokamak.sh" "migration handles tokamak.sh → api.tokamak.sh"
+assert_contains "$MIGRATION_SRC" "http://localhost:3001" "migration handles the local web URL → local API URL"
 assert_contains "$MIGRATION_SRC" "https://dev.example.com" "migration handles dev.example.com"
 assert_contains "$MIGRATION_SRC" "CURRENT_CONFIG_VERSION" "migration stamps config_version"
 

@@ -61,7 +61,7 @@ $config = @{
     opus_model      = "test-model-setup"
     sonnet_model    = "test-model-setup"
     haiku_model     = "test-model-setup"
-    email           = "setup@test.tokamak.sh"
+    email           = "setup@test.example.com"
     logging_enabled = $true
     project         = ""
     created_at      = (Get-Date -Format "yyyy-MM-ddTHH:mm:ss.000Z")
@@ -81,7 +81,7 @@ Assert-Contains $configContent "default_model" "config has default_model"
 Start-Suite "Setup Flow -- 4. Config Migration"
 
 $migrationSrc = Get-Content (Join-Path $Script:CliDir "src\config.rs") -Raw
-Assert-Contains $migrationSrc "https://tokamak.sh" "migration handles tokamak.sh -> api.tokamak.sh"
+Assert-Contains $migrationSrc "http://localhost:3001" "migration handles the local web URL -> local API URL"
 Assert-Contains $migrationSrc "https://dev.example.com" "migration handles dev.example.com"
 Assert-Contains $migrationSrc "CURRENT_CONFIG_VERSION" "migration stamps config_version"
 

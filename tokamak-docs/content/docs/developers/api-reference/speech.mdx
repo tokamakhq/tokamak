@@ -10,7 +10,7 @@ The text is read by an OpenAI Realtime model (by default `openai/gpt-realtime-2.
 ## Read text aloud
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/audio/speech \
+curl -sS https://gateway.example.com/v1/audio/speech \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model": "tts-1", "input": "Your order has shipped and will arrive on Friday.", "voice": "coral"}' \
@@ -22,7 +22,7 @@ With the OpenAI SDK, only the base URL and the key change:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="https://api.tokamak.sh/v1", api_key=TOKAMAK_API_KEY)
+client = OpenAI(base_url="https://gateway.example.com/v1", api_key=TOKAMAK_API_KEY)
 with client.audio.speech.with_streaming_response.create(
     model="tts-1", voice="coral", input="Your order has shipped.", response_format="wav",
 ) as response:

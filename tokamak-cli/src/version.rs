@@ -1,8 +1,7 @@
-// FROZEN CONTRACT: the independent CLI publisher (tokamak-cli-release.yml,
-// via scripts/cli-assets.py) reads the exact
-// CLAUDE_CODE_PINNED_VERSION constant out of this file by regex to stamp the
-// manifest's claude_code_version. Keep the constant name and the quoted
-// version literal on one line.
+// A release publisher can read the exact CLAUDE_CODE_PINNED_VERSION constant
+// out of this file by regex to stamp the manifest's claude_code_version
+// (scripts/release/make-manifest.py --claude-code-version). Keep the constant
+// name and the quoted version literal on one line.
 
 pub const CLI_NAME: &str = "tokamak";
 pub const CLI_DESCRIPTION: &str =

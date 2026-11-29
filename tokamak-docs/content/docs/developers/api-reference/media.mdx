@@ -10,7 +10,7 @@ Media upload is deployment-dependent. Confirm availability before using these en
 `POST /v1/media/upload` accepts multipart field `file`:
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/media/upload \
+curl -sS https://gateway.example.com/v1/media/upload \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -F "file=@sample.png;type=image/png"
 ```

@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
-      installerDefaults(env.ENVIRONMENT),
+      installerDefaults(env.TOKAMAK_INSTALLER_RELEASES_URL),
       // Route components load lazily. A route file must export only `Route`
       // and import types with `import type`: any other export, or an import
       // left holding only an inline `type` specifier once the component is

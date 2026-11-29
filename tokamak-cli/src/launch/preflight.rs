@@ -98,7 +98,7 @@ mod tests {
     fn renders_the_matrix_for_both_modes() {
         let tokamak = build_preflight_lines(&PreflightInfo {
             tokamak_mode: true,
-            api_endpoint: Some("https://api.tokamak.sh".to_string()),
+            api_endpoint: Some("https://gateway.example.com".to_string()),
             model_label: Some("minimaxai/minimax-m2.7".to_string()),
             subagent_model: Some("minimaxai/minimax-m2.7".to_string()),
             claude_pin: Some(ClaudePinPreflight {
@@ -109,7 +109,7 @@ mod tests {
             }),
             tags: Vec::new(),
         });
-        assert!(tokamak[0].contains("tokamak router → https://api.tokamak.sh"));
+        assert!(tokamak[0].contains("tokamak router → https://gateway.example.com"));
         assert!(tokamak[1].contains("minimaxai/minimax-m2.7"));
         assert!(tokamak[2].contains("recorded by the Tokamak router"));
         assert!(tokamak[3].contains("matched"));
@@ -151,7 +151,7 @@ mod tests {
 
         let tagged = build_preflight_lines(&PreflightInfo {
             tokamak_mode: true,
-            api_endpoint: Some("https://api.tokamak.sh".to_string()),
+            api_endpoint: Some("https://gateway.example.com".to_string()),
             model_label: None,
             subagent_model: None,
             claude_pin: None,

@@ -25,7 +25,7 @@ Authorization: Bearer YOUR_TOKAMAK_API_KEY
 For example, list models:
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/models \
+curl -sS https://gateway.example.com/v1/models \
   -H "Authorization: Bearer $TOKAMAK_API_KEY"
 ```
 
@@ -35,12 +35,12 @@ The example uses Bash. API keys also support the `X-API-Key` header; use one cre
 
 | Environment | API base URL |
 | --- | --- |
-| Production | `https://api.tokamak.sh/v1` |
-| Local development | Your configured local gateway, followed by `/v1` |
+| Your deployment | Your gateway address (shown here as `https://gateway.example.com`), followed by `/v1` |
+| Local stack | `http://localhost:8080/v1` |
 
 Create and use the credential for the intended environment. A local docs preview is not an API server.
 
-For the [Quickstart](/developers/developer-guide/quickstart) Python and JavaScript examples, set `TOKAMAK_BASE_URL` when using a self-hosted or local gateway. In curl examples, replace the production base URL.
+For the [Quickstart](/developers/developer-guide/quickstart) Python and JavaScript examples, set `TOKAMAK_BASE_URL` when using a self-hosted or local gateway. In curl examples, replace `https://gateway.example.com` with your gateway address.
 
 ## Manage keys
 

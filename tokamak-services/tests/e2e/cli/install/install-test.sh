@@ -85,8 +85,8 @@ assert_contains "$SOURCE_INSTALL_PS1" "failed checksum verification" "install.ps
 suite "Install — install.sh End-to-End (mock manifest)"
 
 # The assertions above read install.sh as text. This suite actually runs it
-# against a mock CDN served over file:// — curl treats it like any other URL —
-# so the download, reassembly, checksum decision and install are exercised for
+# against a mock release source served over file:// — curl treats it like any
+# other URL — so the download, checksum decision and install are exercised for
 # real, in a throwaway HOME. Without this, a refactor could keep every string
 # the greps look for while breaking the behaviour they stand for.
 
@@ -120,7 +120,6 @@ if [[ -n "$E2E_SKIP_REASON" ]]; then
   skip "install.sh end-to-end" "$E2E_SKIP_REASON"
 else
   CDN_DIR=$(mktemp -d)
-  mkdir -p "$CDN_DIR/cli"
 
   # A stand-in for the release binary. install.sh finishes by running
   # `tokamak auth`, so make that instantaneous and harmless.
@@ -130,20 +129,18 @@ else
 
   # Publish the payload under every name install.sh may ask for, so the suite
   # runs on whatever platform the runner is.
-  for name in tokamak-linux-x64 tokamak-linux-x64-baseline tokamak-darwin-x64 tokamak-darwin-arm64; do
-    cp "$PAYLOAD" "$CDN_DIR/cli/$name"
-    (cd "$CDN_DIR/cli" && split -b 20M -d "$name" "${name}.part-" && rm "$name")
+  for name in tokamak-linux-x64 tokamak-linux-arm64 tokamak-darwin-x64 tokamak-darwin-arm64; do
+    cp "$PAYLOAD" "$CDN_DIR/$name"
   done
 
   # $1 = the sha to advertise, or "none" to publish no checksum at all.
   write_mock_manifest() {
     local advertised="$1" entries="" name
-    for name in tokamak-linux-x64 tokamak-linux-x64-baseline tokamak-darwin-x64 tokamak-darwin-arm64; do
-      entries+="\"${name}\": 1, "
+    for name in tokamak-linux-x64 tokamak-linux-arm64 tokamak-darwin-x64 tokamak-darwin-arm64; do
       [[ "$advertised" == "none" ]] || entries+="\"sha256_${name}\": \"${advertised}\", "
     done
     printf '{"version": "0.0.0-test", %s"claude_code_version": "0.0.0"}\n' "$entries" \
-      > "$CDN_DIR/cli/manifest.json"
+      > "$CDN_DIR/manifest.json"
   }
 
   # Runs install.sh in a throwaway HOME and echoes its output. install.sh ends
@@ -160,7 +157,7 @@ else
     FAKE_HOME=$(mktemp -d)
   }
   run_install_sh() {
-    env HOME="$FAKE_HOME" TOKAMAK_BASE_URL="file://$CDN_DIR" \
+    env HOME="$FAKE_HOME" TOKAMAK_RELEASES_URL="file://$CDN_DIR" \
       bash "$REPO_ROOT/tokamak-web/public/install.sh" </dev/null 2>&1 || true
   }
 
@@ -180,13 +177,16 @@ else
     pass "install.sh refuses to install a tampered download"
   fi
 
-  # Manifests published before checksums existed carry no sha256_ entry; those
-  # must still install rather than hard-fail every old client.
+  # A manifest entry always carries its checksum; one without it is refused.
   write_mock_manifest none
   new_fake_home
   OUT=$(run_install_sh)
-  assert_contains "$OUT" "installing unverified" "install.sh warns on an unverifiable legacy manifest"
-  assert_file_exists "$FAKE_HOME/.local/bin/tokamak" "install.sh still installs from a legacy manifest"
+  assert_contains "$OUT" "No CLI binary available" "install.sh refuses a manifest without a checksum entry"
+  if [[ -e "$FAKE_HOME/.local/bin/tokamak" ]]; then
+    fail "install.sh installs nothing without a published checksum" "binary was installed anyway"
+  else
+    pass "install.sh installs nothing without a published checksum"
+  fi
 
   rm -rf "$CDN_DIR" "$FAKE_HOME"
 fi
@@ -214,15 +214,13 @@ if [[ -n "$PS1_SKIP_REASON" ]]; then
   skip "install.ps1 end-to-end" "$PS1_SKIP_REASON"
 else
   PS_CDN=$(mktemp -d)
-  mkdir -p "$PS_CDN/cli"
   PS_BINARY="tokamak-windows-x64.exe"
 
   # install.ps1 checks the new binary's --version against the manifest, then
   # finishes by running it for auth; make both instant and harmless.
   printf '#!/bin/sh\n[ "$1" = --version ] && echo 0.0.0-test\nexit 0\n' > "$PS_CDN/payload"
   PS_SHA=$(file_sha256_for_test "$PS_CDN/payload")
-  cp "$PS_CDN/payload" "$PS_CDN/cli/$PS_BINARY"
-  (cd "$PS_CDN/cli" && split -b 20M -d "$PS_BINARY" "${PS_BINARY}.part-" && rm "$PS_BINARY")
+  cp "$PS_CDN/payload" "$PS_CDN/$PS_BINARY"
 
   # Bind port 0 so concurrent runs cannot collide, and report what we got.
   PS_PORT_FILE=$(mktemp)
@@ -255,10 +253,10 @@ PYSERVE
     write_ps_manifest() {
       local advertised="$1"
       if [[ "$advertised" == "none" ]]; then
-        printf '{"version": "0.0.0-test", "%s": 1}\n' "$PS_BINARY" > "$PS_CDN/cli/manifest.json"
+        printf '{"version": "0.0.0-test"}\n' > "$PS_CDN/manifest.json"
       else
-        printf '{"version": "0.0.0-test", "%s": 1, "sha256_%s": "%s"}\n' \
-          "$PS_BINARY" "$PS_BINARY" "$advertised" > "$PS_CDN/cli/manifest.json"
+        printf '{"version": "0.0.0-test", "sha256_%s": "%s"}\n' \
+          "$PS_BINARY" "$advertised" > "$PS_CDN/manifest.json"
       fi
     }
 
@@ -272,9 +270,9 @@ PYSERVE
       PS_HOME=$(mktemp -d)
     }
     run_install_ps1() {
-      env -u TOKAMAK_BASE_URL \
+      env -u TOKAMAK_RELEASES_URL \
         USERPROFILE="$PS_HOME" HOME="$PS_HOME" \
-        TOKAMAK_BASE_URL="http://127.0.0.1:$PS_PORT" \
+        TOKAMAK_RELEASES_URL="http://127.0.0.1:$PS_PORT" \
         pwsh -NoProfile -File "$REPO_ROOT/tokamak-web/public/install.ps1" 2>&1 || true
     }
     ps_installed_binary() { echo "$PS_HOME/.tokamak/bin/tokamak.exe"; }
@@ -311,7 +309,7 @@ PYSERVE
 
     # A binary that does not report the promised release is never linked.
     write_ps_manifest "$PS_SHA"
-    sed -i 's/"version": "0.0.0-test"/"version": "9.9.9"/' "$PS_CDN/cli/manifest.json"
+    sed -i 's/"version": "0.0.0-test"/"version": "9.9.9"/' "$PS_CDN/manifest.json"
     new_ps_home
     PS_OUT=$(run_install_ps1)
     assert_contains "$PS_OUT" "did not start correctly" "install.ps1 refuses a binary reporting the wrong version"
@@ -336,12 +334,16 @@ PYSERVE
       pass "install.ps1 cleans up the rejected download"
     fi
 
-    # Pre-checksum manifests must still install, with the gap stated.
+    # A manifest without a checksum entry publishes no binary.
     write_ps_manifest none
     new_ps_home
     PS_OUT=$(run_install_ps1)
-    assert_contains "$PS_OUT" "installing unverified" "install.ps1 warns on a legacy manifest"
-    assert_file_exists "$(ps_installed_binary)" "install.ps1 still installs from a legacy manifest"
+    assert_contains "$PS_OUT" "No CLI binary available" "install.ps1 refuses a manifest without a checksum entry"
+    if [[ -e "$(ps_installed_binary)" ]]; then
+      fail "install.ps1 installs nothing without a published checksum" "bin/tokamak.exe exists"
+    else
+      pass "install.ps1 installs nothing without a published checksum"
+    fi
 
     kill "$PS_SERVER_PID" 2>/dev/null || true
     wait "$PS_SERVER_PID" 2>/dev/null || true
@@ -386,10 +388,10 @@ mkdir -p "$TEST_CONFIG_DIR"
 cat > "$TEST_CONFIG_DIR/config.json" << 'EOF'
 {
   "config_version": 2,
-  "api_endpoint": "https://api.tokamak.sh",
+  "api_endpoint": "https://gateway.example.com",
   "api_key": "tok_preserve_test",
   "default_model": "preserve-model",
-  "email": "preserve@test.sh",
+  "email": "preserve@example.com",
   "logging_enabled": true,
   "project": "preserve-project",
   "created_at": "2025-06-01T00:00:00.000Z"

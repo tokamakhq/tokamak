@@ -33,8 +33,7 @@ assert_contains "$UPDATE_SRC" "-linux-x64" "update knows Linux x64 binary name"
 suite "Update — Source: Download & Install Flow"
 
 assert_contains "$UPDATE_SRC" "manifest.json" "update fetches the CLI manifest"
-assert_contains "$UPDATE_SRC" ".part-" "update downloads chunked binary parts"
-assert_contains "$UPDATE_SRC" "download_cli_parts" "update concatenates published binary chunks"
+assert_contains "$UPDATE_SRC" "download_cli_binary_to_file" "update downloads the single published binary"
 assert_contains "$UPDATE_SRC" "write_all" "update writes binary to disk"
 assert_contains "$UPDATE_SRC" "fs::rename" "update uses atomic rename"
 
@@ -65,9 +64,9 @@ assert_contains "$UPDATE_SRC" ".tmp" "update writes to .tmp first"
 # Atomic rename: write to tmp_download_path, then rename to binaryPath
 assert_contains "$UPDATE_SRC" "tmp_download_path" "update uses tmp_download_path for safe write"
 
-suite "Update — Source: Web URL Resolution"
+suite "Update — Source: Release Source"
 
-assert_contains "$UPDATE_SRC" "get_web_url" "update resolves web URL from config"
-assert_contains "$UPDATE_SRC" "band::current().web_url()" "update defaults to the band web origin (tokamak.sh for prod)"
+assert_contains "$UPDATE_SRC" "release::releases_url" "update reads the release source"
+assert_contains "$UPDATE_SRC" "release::asset_url" "update downloads the binary from the release source"
 
 summary

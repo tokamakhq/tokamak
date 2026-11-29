@@ -6,7 +6,7 @@ The public site introduces Tokamak to customers and explains daily tasks. Backen
 
 Share these paths on the actual documentation deployment origin. The Next.js app uses `/docs` as its base path. A source page does not establish that a production deployment has the latest release.
 
-The customer app's sidebar and command palette open `/docs` on the current origin, so a deployment's users reach its own docs, for example `https://tokamak.sh/docs`.
+The customer app's sidebar and command palette open `/docs` on the current origin, so a deployment's users reach its own docs, for example `https://app.example.com/docs`.
 
 | Audience or question | Published path | Source |
 |---|---|---|

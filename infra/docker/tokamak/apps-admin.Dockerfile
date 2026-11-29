@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7-labs
-# The platform-administrator console (admin.tokamak.sh).
+# The platform-administrator console (its own origin).
 # Build context is the monorepo root (see infra/docker/tokamak/apps-admin.yml).
 #
 # Deliberately a separate image from the customer app: the two have different

@@ -11,11 +11,15 @@ on:
     paths:
       - "tokamak-cli/**"
       - "tokamak-services/tests/e2e/cli/**"
+      - "scripts/release/**"
+      - "tokamak-web/public/install.sh"
       - ".github/workflows/tokamak-cli-ci.yml"
   pull_request:
     paths:
       - "tokamak-cli/**"
       - "tokamak-services/tests/e2e/cli/**"
+      - "scripts/release/**"
+      - "tokamak-web/public/install.sh"
       - ".github/workflows/tokamak-cli-ci.yml"
 
 permissions:
@@ -57,6 +61,11 @@ jobs:
 
       - name: Release build
         run: cargo build --locked --release
+
+      - name: Release manifest script tests
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: python3 -m unittest discover -s scripts/release/tests -p 'test_*.py' -v
 
       - name: E2E command suites (black-box)
         if: runner.os == 'Linux'

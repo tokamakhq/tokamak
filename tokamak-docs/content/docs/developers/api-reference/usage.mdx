@@ -10,7 +10,7 @@ Use **Analytics** in the workspace for an overview, or read usage through the AP
 `GET /v1/usage/me`
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/usage/me \
+curl -sS https://gateway.example.com/v1/usage/me \
   -H "Authorization: Bearer $TOKAMAK_API_KEY"
 ```
 
@@ -23,7 +23,7 @@ For recent recorded requests, use `GET /v1/usage/me/requests`. For daily totals,
 Capture the `X-Tokamak-Execution-Id` response header from an inference request, then set it as `EXECUTION_ID`:
 
 ```bash
-curl -sS --get https://api.tokamak.sh/v1/generation \
+curl -sS --get https://gateway.example.com/v1/generation \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   --data-urlencode "id=$EXECUTION_ID"
 ```
@@ -56,7 +56,7 @@ If returned, `rated_cost` describes measured usage cost and `authorized_amount` 
 You can send `X-Client-Request-Id` with your own short identifier on inference requests. Search it with:
 
 ```bash
-curl -sS --get https://api.tokamak.sh/v1/generations \
+curl -sS --get https://gateway.example.com/v1/generations \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   --data-urlencode "client_request_id=my-app-request-001"
 ```

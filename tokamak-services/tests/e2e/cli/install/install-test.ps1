@@ -84,7 +84,7 @@ Start-Suite "Install -- Upgrade Preserves Config"
 New-Item -ItemType Directory -Path $Script:E2EConfigDir -Force | Out-Null
 $testConfig = @{
     config_version  = 2
-    api_endpoint    = "https://api.tokamak.sh"
+    api_endpoint    = "https://gateway.example.com"
     api_key         = "tok_preserve_test"
     default_model   = "preserve-model"
     email           = "preserve@test.sh"

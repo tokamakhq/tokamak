@@ -10,7 +10,7 @@ Use your Tokamak inference key. Image models are listed in [Models](/developers/
 ## Generate
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/images/generations \
+curl -sS https://gateway.example.com/v1/images/generations \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -46,7 +46,7 @@ The settled generation id is returned in the `X-Tokamak-Execution-Id` response h
 Edits use OpenAI's `multipart/form-data` form: one or more `image[]` files, an optional PNG `mask` applied to the first image, the `prompt` and the `model`.
 
 ```bash
-curl -sS https://api.tokamak.sh/v1/images/edits \
+curl -sS https://gateway.example.com/v1/images/edits \
   -H "Authorization: Bearer $TOKAMAK_API_KEY" \
   -F "model=openai/gpt-image-2" \
   -F "image[]=@lighthouse.png" \

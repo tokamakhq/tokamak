@@ -201,7 +201,7 @@ func TestSecurityHeaders_ForwardedSchemeTrust(t *testing.T) {
 func TestCORSStrict_UnlistedOriginGetsNoGrant(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(corsMiddlewareWithMode([]string{"https://app.tokamak.sh"}, true))
+	r.Use(corsMiddlewareWithMode([]string{"https://app.example.com"}, true))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	w := httptest.NewRecorder()
@@ -216,14 +216,14 @@ func TestCORSStrict_UnlistedOriginGetsNoGrant(t *testing.T) {
 func TestCORSStrict_ListedOriginStillWorks(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(corsMiddlewareWithMode([]string{"https://app.tokamak.sh"}, true))
+	r.Use(corsMiddlewareWithMode([]string{"https://app.example.com"}, true))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)
-	req.Header.Set("Origin", "https://app.tokamak.sh")
+	req.Header.Set("Origin", "https://app.example.com")
 	r.ServeHTTP(w, req)
-	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.tokamak.sh" {
+	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.example.com" {
 		t.Fatal("listed origin must still be echoed")
 	}
 	if w.Header().Get("Access-Control-Allow-Credentials") != "true" {
@@ -236,7 +236,7 @@ func TestCORSStrict_ListedOriginStillWorks(t *testing.T) {
 func TestCORSDefault_KeepsWildcardFallback(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(corsMiddleware([]string{"https://app.tokamak.sh"}))
+	r.Use(corsMiddleware([]string{"https://app.example.com"}))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	w := httptest.NewRecorder()

@@ -1,5 +1,5 @@
 // FROZEN CONTRACT (headers): every outbound request must carry the stable
-// identity header set — User-Agent "tokamak/<ver> (+https://tokamak.sh)" and
+// identity header set — User-Agent "tokamak/<ver> (+https://github.com/tokamakhq/tokamak)" and
 // X-Tokamak-Client — to avoid default runtime user agents that edge WAF rules
 // block, plus X-Tokamak-No-Log when logging is disabled. Port of
 // lib/http-headers.ts + lib/api-client.ts.
@@ -15,7 +15,7 @@ use crate::config::TokamakConfig;
 use crate::version::{CLI_NAME, CLI_VERSION};
 
 pub fn tokamak_cli_user_agent() -> String {
-    format!("{CLI_NAME}/{CLI_VERSION} (+https://tokamak.sh)")
+    format!("{CLI_NAME}/{CLI_VERSION} (+https://github.com/tokamakhq/tokamak)")
 }
 
 pub fn tokamak_cli_client_id() -> String {
@@ -562,7 +562,7 @@ mod tests {
         )]);
         assert!(headers.iter().any(|(k, v)| k == "User-Agent"
             && v.starts_with("tokamak/")
-            && v.contains("+https://tokamak.sh")));
+            && v.contains("+https://github.com/tokamakhq/tokamak")));
         assert!(headers
             .iter()
             .any(|(k, v)| k == "X-Tokamak-Client" && v.starts_with("tokamak/")));

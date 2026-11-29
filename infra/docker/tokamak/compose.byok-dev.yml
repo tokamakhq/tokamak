@@ -1,0 +1,45 @@
+# Bring-your-own-key DEV override: an organization's own provider keys on a
+# laptop, with no Anthropic or OpenAI account.
+#
+#   docker compose -f compose.yml -f compose.preview.yml -f compose.byok-dev.yml ...
+#   (or: make -C infra/docker/tokamak up-byok-dev)
+#
+# What it changes:
+#   * byokstub (tests/cmd/byokstub) fakes both providers' APIs. Keys
+#     sk-ant-test-good… / sk-proj-test-good… work, …-test-revoked… answer 401,
+#     claude-fable-5 answers 403, and POST http://localhost:9877/_stub/revoke
+#     {"key": "..."} turns a working key off mid-run so auto-disable and
+#     fallback can be watched.
+#   * core sends org keys to byokstub instead of the providers' own APIs. That
+#     override is honoured only because TOKAMAK_BYOK_ALLOW_ENDPOINT_OVERRIDE is
+#     set here; production never sets it.
+#
+# Provider keys are encrypted with the Claude Pool cipher key, which is
+# REQUIRED (`:?`) — `make -C tokamak-services setup` generates one per checkout.
+# The org still needs the `byok` feature (platform console → Organizations →
+# Features, or PATCH /v1/admin/organizations/:id/features).
+
+services:
+  byokstub:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/devtools-byokstub.Dockerfile
+    restart: unless-stopped
+    command: ["-addr", ":9877"]
+    ports:
+      - "${BYOKSTUB_PORT:-9877}:9877"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9877/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    profiles: ["api", "full"]
+
+  tokamak-core:
+    environment:
+      TOKAMAK_CORE_BYOK_ALLOW_ENDPOINT_OVERRIDE: "true"
+      TOKAMAK_CORE_BYOK_ENDPOINT_OVERRIDES: ${TOKAMAK_BYOK_ENDPOINT_OVERRIDES:-anthropic=http://byokstub:9877/v1,openai=http://byokstub:9877/v1}
+      TOKAMAK_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY: ${TOKAMAK_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY:?run `make -C tokamak-services setup` to generate the provider-key encryption key}
+    depends_on:
+      byokstub:
+        condition: service_healthy

@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+:root {
+  --top-tabs-height: 56px;
+}
+
+article[class*="grid-area:main"] {
+  padding-bottom: 4rem;
+}
+
+/* Hide built-in fumadocs LayoutTabs (replaced by custom TopTabs) */
+#nd-docs-layout > [class*="grid-area:main"]:not(#nd-page):not(article) {
+  display: none;
+}
+
+/* Offset sidebar and TOC for sticky TopTabs (must override inline style) */
+#nd-docs-layout {
+  --fd-docs-row-1: var(--top-tabs-height) !important;
+}
+
+/* On mobile TopTabs is hidden, so reset the row offset */
+@media (max-width: 767px) {
+  #nd-docs-layout {
+    --fd-docs-row-1: 0px !important;
+  }
+}
+
+/* On mobile, let the TOC popover expand naturally instead of overlapping content */
+@media (max-width: 767px) {
+  [data-toc-popover][data-state="open"] {
+    height: auto;
+  }
+}
+
+/* Hide sidebar header on desktop (logo/collapse moved to TopTabs) — keep visible on mobile for drawer */
+@media (min-width: 768px) {
+  #nd-sidebar > div:first-child > div:first-child {
+    display: none;
+  }
+}
+
+#nd-sidebar > div:first-child {
+  padding-top: 0.5rem;
+  padding-bottom: 0.25rem;
+}
+
+.prose {
+  --tw-prose-headings: var(--color-fd-foreground);
+}
+
+/* Customer-guide figures use the docs theme and reflow instead of shrinking text. */
+.guide-figure, .guide-screenshot, .guide-path { margin: 1.75rem 0; }
+.guide-figure { padding: 1.25rem; border: 1px solid var(--color-fd-border); border-radius: 1rem; background: var(--color-fd-card); }
+.guide-figure-title { font-size: .95rem; font-weight: 650; margin-bottom: 1rem; color: var(--color-fd-foreground); }
+.guide-flow { display: flex; align-items: stretch; gap: .5rem; }
+.guide-node { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; padding: 1rem; background: var(--color-fd-secondary); border: 1px solid var(--color-fd-border); border-radius: .75rem; }
+.guide-node strong, .guide-checks strong { font-size: .9rem; line-height: 1.4; }
+.guide-node > span:last-child, .guide-checks span { font-size: .8rem; line-height: 1.6; color: var(--color-fd-muted-foreground); }
+.guide-icon { display: inline-flex; padding: .5rem; border: 1px solid var(--color-fd-border); border-radius: .65rem; background: var(--color-fd-background); }
+.guide-icon svg { width: 21px; height: 21px; }
+.guide-arrow { align-self: center; flex-shrink: 0; color: var(--color-fd-muted-foreground); }
+.guide-arrow-down { display: none; }
+.guide-figure figcaption, .guide-screenshot figcaption { margin-top: 1rem; font-size: .8rem; line-height: 1.65; color: var(--color-fd-muted-foreground); }
+.guide-footnote { display: flex; align-items: flex-start; gap: .5rem; font-size: .8rem; line-height: 1.6; margin-top: 1rem; }
+.guide-footnote svg { flex-shrink: 0; margin-top: .15rem; }
+.guide-path ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); list-style: none; padding: 0; gap: .5rem; }
+.guide-path li { min-width: 0; }
+.guide-path a { display: flex; position: relative; flex-direction: column; height: 100%; gap: .5rem; padding: 1rem .75rem; border: 1px solid var(--color-fd-border); border-radius: .75rem; background: var(--color-fd-card); text-decoration: none; color: var(--color-fd-foreground); }
+.guide-path a:hover { background: var(--color-fd-accent); }
+.guide-path a:focus-visible, .guide-screenshot a:focus-visible { outline: 2px solid var(--color-fd-primary); outline-offset: 4px; }
+.guide-step-number { position: absolute; right: .65rem; top: .65rem; font-size: .7rem; color: var(--color-fd-muted-foreground); }
+.guide-path strong { font-size: .8rem; line-height: 1.4; }
+.guide-path a > span:last-child { font-size: .72rem; color: var(--color-fd-muted-foreground); line-height: 1.4; }
+.guide-screenshot { overflow: hidden; border: 1px solid var(--color-fd-border); border-radius: .85rem; background: var(--color-fd-card); }
+.guide-screenshot > a { display: block; }
+.guide-screenshot img { display: block; width: 100%; height: auto; margin: 0; }
+.guide-screenshot figcaption { margin: 0; padding: .85rem 1rem; border-top: 1px solid var(--color-fd-border); }
+.guide-screenshot figcaption a { display: inline-block; color: var(--color-fd-foreground); text-decoration: underline; text-underline-offset: 3px; }
+.guide-screenshot-compact { max-width: 512px; margin-inline: auto; }
+.guide-endpoints { display: grid; gap: .75rem; }
+.guide-endpoints > div { min-width: 0; display: flex; flex-direction: column; gap: .45rem; background: var(--color-fd-secondary); border-radius: .65rem; padding: 1rem; }
+.guide-endpoints span { font-size: .85rem; font-weight: 600; }
+.guide-endpoints code { font-size: .85rem; overflow-wrap: anywhere; }
+.guide-endpoints code strong { background: var(--color-fd-foreground); color: var(--color-fd-background); padding: .1rem .2rem; border-radius: .2rem; }
+.guide-endpoints small, .guide-checks small { color: var(--color-fd-muted-foreground); font-size: .75rem; line-height: 1.5; }
+.guide-checks { display: grid; grid-template-columns: 1fr auto 1fr; gap: .75rem; align-items: stretch; }
+.guide-checks > div { min-width: 0; display: flex; flex-direction: column; gap: .75rem; padding: 1rem; border: 1px solid var(--color-fd-border); border-radius: .75rem; background: var(--color-fd-secondary); }
+.guide-checks .guide-plus { align-self: center; font-size: 1.5rem; }
+.guide-checks.guide-checks-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.guide-equation { padding: 1rem .5rem 0; text-align: center; font-size: .8rem; line-height: 1.8; }
+.guide-equation span { padding-inline: .4rem; font-weight: 700; }
+@media (max-width: 640px) {
+  .guide-path ol { grid-template-columns: 1fr; }
+  .guide-path a { display: grid; grid-template-columns: 1.5rem 1fr; gap: .25rem .75rem; padding: .85rem 2rem .85rem 1rem; }
+  .guide-path svg { grid-row: span 2; align-self: center; }
+  .guide-path a > span:last-child { grid-column: 2; }
+  .guide-flow { flex-direction: column; }
+  .guide-arrow-right { display: none; }
+  .guide-arrow-down { display: block; }
+  .guide-checks, .guide-checks.guide-checks-3 { grid-template-columns: 1fr; }
+  .guide-checks .guide-plus { justify-self: center; }
+}

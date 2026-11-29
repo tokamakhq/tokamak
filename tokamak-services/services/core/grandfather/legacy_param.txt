@@ -1,0 +1,13 @@
+# Routes that still use non-standard path-param names (e.g. :id, :user_id,
+# :task_id, :public_id, :document_id, :kind, mixed :repoId/:repo_id).
+#
+# This list is monotone-shrinking (plan §8). Per-PR rule: entries may only
+# be removed; adding requires explicit reviewer approval and is reserved
+# for resurrected legacy routes. New routes from day one MUST use scoped
+# camelCase params (`:teamId`, `:projectId`, ...).
+#
+# Format: one route per line, "<METHOD> <path>  # reason"
+#
+# When this file is empty, plan §7.3 invariant 6 (`:id`-forbidden) becomes
+# a hard CI fail.
+

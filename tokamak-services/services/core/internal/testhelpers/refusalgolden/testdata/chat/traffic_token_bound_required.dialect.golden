@@ -1,0 +1,13 @@
+HTTP 422
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "traffic_token_bound_required",
+    "message": "This organization's traffic policy needs an output token bound: send a JSON body with max_tokens (or max_output_tokens) set.",
+    "param": null,
+    "type": "invalid_request_error"
+  },
+  "retry_after_seconds": 0,
+  "retryable": false
+}

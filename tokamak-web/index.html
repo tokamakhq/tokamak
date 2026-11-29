@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tokamak</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <script>
+      ;(() => {
+        // This runs before React. Do not even load the third-party script on
+        // credential landing documents, including trailing-slash variants.
+        const isCredentialLanding = () => /^\/auth\/(callback|cli-callback|verify-email|reset-password|email-login)\/?$/i.test(window.location.pathname)
+        let initialized = false
+        function initAnalytics() {
+          if (initialized || isCredentialLanding()) return
+          initialized = true
+          window.dataLayer = window.dataLayer || []
+          window.gtag = function () { window.dataLayer.push(arguments) }
+          window.gtag('js', new Date())
+          window.gtag('config', '%VITE_GA_ID%', {
+            page_path: window.location.pathname,
+            // The original document referrer can outlive replaceState.
+            page_referrer: '',
+          })
+          const script = document.createElement('script')
+          script.async = true
+          script.src = 'https://www.googletagmanager.com/gtag/js?id=%VITE_GA_ID%'
+          document.head.appendChild(script)
+          window.removeEventListener('tokamak:oauth-navigation-clean', initAnalytics)
+        }
+        if (isCredentialLanding()) {
+          window.addEventListener('tokamak:oauth-navigation-clean', initAnalytics)
+        } else {
+          initAnalytics()
+        }
+      })()
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      href="/favicon/favicon.png"
+      sizes="96x96"
+    />
+    <link rel="shortcut icon" href="/favicon/favicon.ico" />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/favicon/apple-touch-icon.png"
+    />
+    <meta name="apple-mobile-web-app-title" content="Tokamak" />
+    <link rel="manifest" href="/favicon/site.webmanifest" />
+
+    <!-- Open Graph / Social Media Meta Tags -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://tokamak.sh/" />
+    <meta property="og:title" content="Tokamak" />
+    <meta property="og:image" content="https://tokamak.sh/images/og-image.png" />
+    <meta
+      property="og:description"
+      content="Run and govern your team's AI across every provider. See what every task costs and produces, and set the rules that keep spend under control."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Tokamak" />
+    <meta name="twitter:image" content="https://tokamak.sh/images/og-image.png" />
+    <meta
+      name="twitter:description"
+      content="Run and govern your team's AI across every provider. See what every task costs and produces, and set the rules that keep spend under control."
+    />
+    <meta
+      name="description"
+      content="Tokamak, from Acme Research, is one place to run and govern your team's AI across every provider. Track cost and output per task, and keep spend in line."
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

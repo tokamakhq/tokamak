@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "tokamak-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "tokamak-web", "exec", "vite", "--port", "3101", "--strictPort"],
+      "port": 3101
+    },
+    {
+      "name": "tokamak-admin",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "tokamak-admin", "exec", "vite", "--port", "3103", "--strictPort"],
+      "port": 3103
+    }
+  ]
+}

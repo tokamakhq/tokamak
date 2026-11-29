@@ -1,0 +1,9 @@
+# Keep CLI authorization on the SPA; only legacy downloads leave this origin.
+# Temporary redirects are not cacheable by default (the release names are mutable).
+/cli/manifest.json https://tokamak-cli-assets.pages.dev/manifest.json 302
+/cli/tokamak-linux-x64.part-* https://tokamak-cli-assets.pages.dev/tokamak-linux-x64.part-:splat 302
+/cli/tokamak-linux-x64-baseline.part-* https://tokamak-cli-assets.pages.dev/tokamak-linux-x64-baseline.part-:splat 302
+/cli/tokamak-linux-arm64.part-* https://tokamak-cli-assets.pages.dev/tokamak-linux-arm64.part-:splat 302
+/cli/tokamak-darwin-arm64.part-* https://tokamak-cli-assets.pages.dev/tokamak-darwin-arm64.part-:splat 302
+/cli/tokamak-darwin-x64.part-* https://tokamak-cli-assets.pages.dev/tokamak-darwin-x64.part-:splat 302
+/cli/tokamak-windows-x64.exe.part-* https://tokamak-cli-assets.pages.dev/tokamak-windows-x64.exe.part-:splat 302

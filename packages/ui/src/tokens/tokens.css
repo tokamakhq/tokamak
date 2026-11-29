@@ -1,0 +1,261 @@
+/* @tokamak/ui — brand tokens.
+ *
+ * Color / radius / status / priority / identity tokens live in
+ * _tokens.generated.css next to this file.
+ *
+ * This file keeps only the web-only machinery that has no React Native
+ * equivalent: DS animations, glass/texture utilities, and the animated-ring. */
+
+@import "./_tokens.generated.css";
+
+/* Accessible web action colors. The upstream token generator is not part of
+ * this repository; keep these overrides here rather than editing generated CSS.
+ * Light primary text/buttons need a darker orange; dark surfaces keep the brand
+ * orange with dark ink. Both button pairs retain contrast when hovered. */
+:root {
+  --primary: #B83E00;
+  --primary-foreground: #FFFFFF;
+}
+.dark {
+  --primary: #FF5C00;
+  --primary-foreground: #191713;
+  --sidebar-primary-foreground: #191713;
+}
+
+/* Chart series 6–8. The generated file stops at --chart-5; a grouped usage
+ * series (tokens by model, top N) needs up to eight distinct identities before
+ * folding the tail into "other". These ride the palette vars, which the
+ * generated .dark block re-points, so they track dark mode like chart-1..5.
+ * Fold them into the generated tokens and delete this block when the
+ * generator carries them. */
+:root {
+  --chart-6: var(--palette-purple);
+  --chart-7: var(--palette-teal);
+  --chart-8: var(--palette-pink);
+}
+
+/* DS-owned animations. `@theme` exposes the utilities globally (animate-accordion-down etc.)
+ * so any consumer of tokens.css picks them up automatically. */
+@theme {
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+}
+@keyframes accordion-down {
+  from { height: 0; }
+  to { height: var(--radix-accordion-content-height); }
+}
+@keyframes accordion-up {
+  from { height: var(--radix-accordion-content-height); }
+  to { height: 0; }
+}
+
+/* === @property for animated-ring (must be top-level, not inside @layer) ===
+ * Lets the conic-gradient sweep around its parent by animating the angle.
+ *
+ * Browser support: Chrome 85+, Safari 16.4+, Firefox 128+ (July 2024). On
+ * older browsers the property is treated as a static string, so the
+ * `border-sweep` keyframes have no effect and the ring renders as a static
+ * gradient. This is intentional graceful degradation — not a runtime error. */
+@property --border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+/* === Keyframes for shimmer, cursor-blink, border-sweep === */
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes cursor-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@keyframes border-sweep {
+  to { --border-angle: 360deg; }
+}
+
+/* === Surface, typography, and animation utilities ===
+ *
+ * Tailwind v4 @utility directive. Each entry below registers a class
+ * (e.g. `glass-surface`) that consumers apply via the `className` prop on
+ * any element or primitive. The shared surface aesthetics are deliberately
+ * NOT baked into individual primitives as variants — see internal-docs
+ * for the design discussion. */
+
+@utility glass-surface {
+  background: var(--card-glass);
+  backdrop-filter: blur(40px) saturate(180%);
+  border: 1px solid var(--card-glass-border);
+  /* Two-layer drop shadow + inset highlight, matching the original
+   * .glass-card: a far, soft lift (24px) for float, plus a near, tight
+   * shadow (4px) that grounds the panel's edge. */
+  box-shadow:
+    0 24px 48px -16px var(--card-glass-shadow),
+    0 4px 12px -4px var(--card-glass-shadow-near),
+    inset 0 1px 0 var(--card-glass-highlight);
+}
+
+/* Dark mode tunes the saturation down slightly — matches the cockpit's
+ * original .glass-card behaviour where dark surfaces benefited from a
+ * less aggressive color boost.
+ *
+ * This override is deliberately a plain selector outside the `@utility`
+ * block above. Tailwind v4 places `@utility` rules in the utilities layer
+ * (lower precedence than unlayered rules), so this selector reliably wins
+ * regardless of the consumer's class ordering. If the project ever adopts
+ * explicit `@layer` ordering across tokens.css, this override may need to
+ * move into the same layer (or higher) to keep the dark-mode tuning. */
+.dark .glass-surface {
+  backdrop-filter: blur(40px) saturate(140%);
+}
+
+/* Small-caps section label / panel-header treatment. Use for above-headline
+ * eyebrow text: panel headers in dashboards, sidebar group labels, settings
+ * subsection headers, table-section dividers. Not appropriate for body copy
+ * or primary titles. */
+@utility text-eyebrow {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.6875rem; /* = 11px at default root font-size; scales with root */
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* Subtle texture for muted surfaces — combined dot-grid + scanline pattern.
+ * Additive only (no background-color of its own); apply on top of `bg-muted`,
+ * `bg-secondary`, or any soft surface. The alphas are intentionally low
+ * (0.055 / 0.028) so the texture reads as ambient rather than decorative.
+ *
+ * The dual-alpha design is intentional: black scanlines (5.5% opacity) are
+ * visible against light surfaces but recede against dark ones, while the
+ * white dot-grid (2.8%) does the opposite. Together they keep a consistent
+ * "presence of texture" across light/dark modes without needing a `.dark`
+ * override — each mode emphasises whichever ink contrasts with its surface. */
+@utility bg-texture-subtle {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      transparent, transparent 3px,
+      rgba(0, 0, 0, 0.055) 3px, rgba(0, 0, 0, 0.055) 4px
+    ),
+    radial-gradient(circle, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+/* Flowing gradient shimmer — for progress bars, skeletons, loading buttons.
+ * Default gradient runs Blaze Orange → light orange → Blaze Orange. Override
+ * via `--shimmer-from` and `--shimmer-via` CSS variables on the element if
+ * a different palette is needed.
+ *
+ * Note: `--shimmer-via`'s default (`oklch(0.8 0.2 50)`) is a hardcoded
+ * light-orange that pairs with the current `--primary` (Blaze Orange).
+ * If `--primary` is ever re-themed to a non-orange hue, override
+ * `--shimmer-via` per-element to keep the midpoint coherent with the
+ * new brand color. */
+@utility animate-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--shimmer-from, var(--primary)) 0%,
+    var(--shimmer-via, oklch(0.8 0.2 50)) 50%,
+    var(--shimmer-from, var(--primary)) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 2s linear infinite;
+}
+
+/* Blinking cursor — for terminal-style text, typing indicators, code editors.
+ * Color-agnostic (just toggles opacity); consumers set their own foreground. */
+@utility animate-cursor-blink {
+  animation: cursor-blink 1s step-end infinite;
+}
+
+/* Filter-based hover/active brightness — for surfaces where a bg-color
+ * overlay isn't appropriate (e.g. the default brand button, which sits on
+ * a solid primary bg that doesn't have a semantic lighter/darker variant).
+ * Reads from --state-hover-brightness and --state-active-brightness tokens
+ * so theme overrides flow through without touching component code. */
+@utility interactive-brightness {
+  transition-property: filter;
+  transition-duration: 200ms;
+  &:not(:disabled):hover { filter: brightness(var(--state-hover-brightness)); }
+  &:not(:disabled):active { filter: brightness(var(--state-active-brightness)); }
+}
+
+/* === animated-ring ===
+ *
+ * Rotating conic-gradient border. Ships as a plain CSS class (not @utility)
+ * because it needs a `::before` pseudo-element and the animatable
+ * `--border-angle` property declared above.
+ *
+ * The mask-composite trick clips the gradient to just the 1px padding strip
+ * at the element's edge — so the ring renders correctly whether the element
+ * has child content, is used as an empty overlay, or sits over a textured
+ * background. Set border-radius on the element itself (e.g. `rounded-xl`)
+ * — the ::before inherits it.
+ *
+ * Usage: <div className="animated-ring rounded-xl"> ... </div>
+ *     or <div className="animated-ring absolute inset-0 rounded-[inherit]"
+ *             aria-hidden /> (overlay form, no children needed)
+ *
+ * IMPORTANT: the `padding: 1px` below is what defines the ring width —
+ * the mask clips the gradient to exactly that padding strip. Do NOT apply
+ * Tailwind padding utilities (`p-4`, `pt-2`, etc.) to an element with
+ * `.animated-ring`, or the ring will silently grow to that padding size.
+ * Wrap inner content in a child `<div>` if you need spacing inside. */
+.animated-ring {
+  position: relative;
+  padding: 1px;
+  /* `isolation: isolate` creates a local stacking context so the negative
+   * `z-index` on ::before below stays scoped to this element. Without it,
+   * a parent with `transform`/`opacity`/`filter` could pull the pseudo
+   * behind the parent's own background and hide the ring. */
+  isolation: isolate;
+}
+.animated-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--border-angle),
+    var(--border) 0% 68%,
+    color-mix(in oklch, var(--primary) 45%, var(--border)) 76%,
+    color-mix(in oklch, var(--primary) 30%, oklch(0.98 0 0)) 80%,
+    color-mix(in oklch, var(--primary) 45%, var(--border)) 84%,
+    var(--border) 92% 100%
+  );
+  animation: border-sweep 6s linear infinite;
+  /* Mask out the content box so only the 1px padding strip (the "ring") renders. */
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  /* Explicit z-index keeps the ring below any positioned children — so a
+   * consumer wrapping content (e.g. `<div class="animated-ring">...</div>`)
+   * gets the ring at the edges with content layered on top, without
+   * having to opt into stacking contexts at the call site. */
+  z-index: -1;
+}
+
+/* === Accessibility: respect OS motion preferences ===
+ * Disables all DS animations for users who have requested reduced motion.
+ * Uses !important because of cascade layer order: @utility rules land in
+ * Tailwind's utilities layer, while .animated-ring::before is unlayered.
+ * Unlayered rules win over layered ones regardless of specificity, so the
+ * media query needs !important to override the unlayered animation rule. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-shimmer,
+  .animate-cursor-blink,
+  .animated-ring::before {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,67 @@
+version: 2
+
+# The golang and node build images are pinned by tag + digest (reproducible
+# builds), so something has to move the digests when upstream ships OS/toolchain
+# security patches. One grouped weekly PR keeps that from rotting. Scoped to
+# Docker only — the language ecosystems are covered by trivy.yml + govulncheck.yml.
+updates:
+  - package-ecosystem: docker
+    directories:
+      - "/infra/docker/tokamak"
+    schedule:
+      interval: weekly
+    # Let a fresh upstream image age a week before adopting it (supply-chain guard).
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    # Patch/digest refreshes only; a Go/Node/Keycloak minor or major bump is a
+    # deliberate change, not a bot PR. This has to be an ignore rule: a group's
+    # update-types only decides what joins the grouped PR, and anything outside
+    # it would still open as its own PR.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+    groups:
+      base-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(docker)"
+
+  # Application dependencies: grouped weekly PRs, patch and minor only.
+  - package-ecosystem: gomod
+    directories:
+      - "/tokamak-services/services/*"
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-and-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: cargo
+    directory: "/tokamak-cli"
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-and-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"

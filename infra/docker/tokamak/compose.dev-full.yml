@@ -1,0 +1,24 @@
+# Docker Compose override for dev-full mode
+# Allows running services natively on host for debugging
+# Usage: docker compose -f infra/docker/tokamak/compose.yml -f infra/docker/tokamak/compose.dev-full.yml up -d
+
+services:
+  tokamak-gateway:
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+
+  tokamak-core:
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+      TOKAMAK_CORE_LOG_LEVEL: ${TOKAMAK_CORE_LOG_LEVEL:-${LOG_LEVEL:-debug}}
+      TOKAMAK_CORE_LOG_FORMAT: ${TOKAMAK_CORE_LOG_FORMAT:-${LOG_FORMAT:-console}}
+
+  tokamak-auth:
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+
+  web:
+    build:
+      args:
+        # Use public host for browser access in dev mode
+        TOKAMAK_API_BASE_URL: ${API_PUBLIC_URL:-http://localhost:8080/}

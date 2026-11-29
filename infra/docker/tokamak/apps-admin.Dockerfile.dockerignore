@@ -1,0 +1,23 @@
+.git
+.git/
+
+**/node_modules
+**/.pnpm-store
+**/.tanstack
+**/dist
+**/build
+**/.next
+**/coverage
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo
+
+**/.env
+**/.env.*
+tokamak-services/.gomodcache
+tokamak-services/services/bin
+tokamak-services/services/**/*.exe
+tokamak-web/public/cli/*.exe
+
+# Agent tooling — never part of an image build.
+.claude

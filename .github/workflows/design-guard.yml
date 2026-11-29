@@ -1,0 +1,76 @@
+name: design-guard
+
+# Design-system palette guard. The full backlog scan remains REPORT-ONLY; new
+# production lines are gated by check-palette-diff.mjs. Existing untouched debt
+# stays visible without blocking unrelated work; additions must use semantic
+# tokens or a reviewed palette-ok exception with a reason.
+on:
+  pull_request:
+    paths:
+      - "tokamak-web/**"
+      - "tokamak-admin/**"
+      - "packages/ui/**"
+      - "packages/analytics/**"
+      - "tools/design-system/**"
+      - ".github/workflows/design-guard.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tokamak-web/**"
+      - "tokamak-admin/**"
+      - "packages/ui/**"
+      - "packages/analytics/**"
+      - "tools/design-system/**"
+  workflow_dispatch:
+
+concurrency:
+  group: design-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  palette:
+    name: palette guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Gating: the guard's own regex catch/allow contract must hold. Uses the
+      # preinstalled Node (node:test only, dependency-free — no install step).
+      - name: probe suite
+        run: node --test tools/design-system/*.test.mjs
+
+      - name: Reject new palette debt
+        env:
+          PALETTE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+        run: |
+          # The guard compares added lines against the base. When the base has no
+          # web sources at all (the repository's initial import), every existing
+          # line would count as new, so there is nothing to compare against.
+          if ! git cat-file -e "${PALETTE_BASE_SHA}:tokamak-web/package.json" 2>/dev/null; then
+            echo "base ${PALETTE_BASE_SHA} has no tokamak-web sources (initial import); nothing to compare"
+            exit 0
+          fi
+          node tools/design-system/check-palette-diff.mjs
+
+      # Report-only: surface violations (guard writes them to stderr) without
+      # failing the PR while the backlog is remediated.
+      - name: palette scan (report-only)
+        run: |
+          node tools/design-system/check-palette-classes.mjs 2>&1 | tee palette.txt || true
+          {
+            echo "## 🎨 design-guard — palette classes (report-only)"
+            echo
+            echo "Raw Tailwind palette classes that should use @tokamak/ui semantic tokens. Report-only — not blocking yet."
+            echo
+            echo '```'
+            if [ -s palette.txt ]; then cat palette.txt; else echo "palette guard: clean"; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

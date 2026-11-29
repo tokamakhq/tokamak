@@ -1,0 +1,64 @@
+---
+title: Overview
+description: Connect your application to AI models through the Tokamak API.
+---
+
+Use one Tokamak API key to call the models available in your workspace. Start with a small request, then add streaming or tools as your application needs them.
+
+## API base URL
+
+```text
+https://api.tokamak.sh/v1
+```
+
+Send your key in the Authorization header:
+
+```http
+Authorization: Bearer YOUR_TOKAMAK_API_KEY
+```
+
+Keep the key in your server or local application's environment. See [Authentication](/developers/developer-guide/authentication) for setup.
+
+## Start building
+
+1. [Quickstart](/developers/developer-guide/quickstart): create a key and send your first request.
+2. [Models](/developers/api-reference/models): find a model ID.
+3. [Chat, Responses and Messages](/developers/api-reference/messages): choose the endpoint your model supports.
+4. [Streaming](/developers/developer-guide/streaming): display output as it arrives.
+
+## Endpoints
+
+| Method | Path | Use it to |
+| --- | --- | --- |
+| GET | `/models` | List available models |
+| POST | `/chat/completions` | Generate a chat response |
+| POST | `/responses` | Use the Responses format |
+| POST | `/messages` | Use the Anthropic Messages format |
+| POST | `/audio/transcriptions` | Transcribe audio, billed per second ([Transcription](/developers/api-reference/audio)) |
+| POST | `/audio/speech` | Read text aloud ([Speech](/developers/api-reference/speech)) |
+| GET | `/realtime` | Open a voice session over WebSocket ([Realtime](/developers/api-reference/realtime)) |
+| POST | `/realtime/calls` | Start a WebRTC voice call ([Realtime](/developers/api-reference/realtime)) |
+| POST | `/web_search` | Search the web, billed per search ([Web search and fetch](/developers/api-reference/web-search)) |
+| POST | `/web_fetch` | Read one web page, billed per page ([Web search and fetch](/developers/api-reference/web-search)) |
+| GET | `/generation?id=…` | Inspect one request's usage and billing status |
+| GET | `/usage/me` | Read your usage summary |
+
+Paths in this table are relative to the API base URL. The model and its provider determine supported request formats and optional features.
+
+## Common request settings
+
+| Setting | Purpose |
+| --- | --- |
+| `model` | Public model ID from the model list |
+| `messages` or `input` | Your prompt and conversation, using the chosen endpoint's format |
+| Output limit | Bound the response length using that endpoint's supported token-limit field |
+| `stream` | Set to `true` to receive incremental output |
+
+Tokamak uses the selected endpoint's native response format. Your application handles any tool calls returned by the model.
+
+## More guides
+
+- [Errors and debugging](/developers/developer-guide/observability)
+- [Images and files](/developers/developer-guide/media-management)
+- [Usage](/developers/api-reference/usage)
+- [Coding agents](/getting-started/coding-agents)

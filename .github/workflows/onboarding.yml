@@ -1,0 +1,35 @@
+name: Onboarding script
+on:
+  pull_request:
+    paths:
+      - 'scripts/onboard/**'
+      - 'infra/docker/tokamak/Makefile'
+      - 'infra/docker/tokamak/demo-upstream.yml'
+      - 'infra/docker/tokamak/compose.yml'
+      - '.github/workflows/onboarding.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/onboard/**'
+      - '.github/workflows/onboarding.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    name: unit tests and shell checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      # stdlib only, no pip install. The tests use an in-memory fake gateway,
+      # so they need neither Docker nor a network.
+      - name: Unit tests (Python 3.10+)
+        run: python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py' -v
+      - name: Shell syntax and shellcheck
+        run: |
+          bash -n scripts/onboard/e2e.sh
+          shellcheck -S warning scripts/onboard/e2e.sh
+      # The real fresh-stack run (scripts/onboard/e2e.sh) builds every image and
+      # takes about 15 minutes, so it stays a local acceptance gate. See
+      # docs/onboarding.md, "Verifying the onboarding yourself".

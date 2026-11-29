@@ -1,0 +1,24 @@
+# Demo upstream for `make tokamak-onboard` (preset `demo`): the repository's
+# deterministic OpenAI-shaped stub (tokamak-services/tests/cmd/usagestub), so a
+# first request can be routed, metered and priced with no external account.
+# Replies are SYNTHETIC (fixed 13 prompt / 7 completion tokens), not a model.
+#
+# Opt-in through the `demo` profile (`make tokamak-start` adds it to
+# COMPOSE_PROFILES). It lives in the base project, not in an overlay, so a later
+# `up --remove-orphans` or `down` treats it like any other service instead of
+# orphaning it. No published port: core reaches it on the compose network at
+# http://usagestub:9876/v1. compose.billing-dev.yml extends this service (it adds
+# a published port and the `api`/`full` profiles); the two merge by service name.
+services:
+  usagestub:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/devtools-usagestub.Dockerfile
+    restart: unless-stopped
+    command: ["-addr", ":9876"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9876/v1/models"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    profiles: ["demo"]

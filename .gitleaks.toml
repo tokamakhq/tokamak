@@ -1,0 +1,125 @@
+title = "Tokamak — gitleaks config"
+
+# Keep the pinned default rules. Exceptions are exact matched-secret values, scoped to
+# their detecting rule; there are NO path, commit or whole-UUID-family exceptions.
+# Gitleaks 8.30.1 can skip path-matched files even with condition = "AND".
+# Do not put paths back here: README, Swagger, skills, reports and Go sources
+# must detect newly pasted credentials, including UUID-shaped API keys.
+#
+# Every exception below matches a synthetic fixture, error-reason identifier or
+# prose fragment that exists in this tree. Each new exception needs source-context
+# review and a near-miss contract test.
+# Anchors apply to the extracted secret (not the whole source line). Bracketed
+# prefix characters keep this configuration itself under the default scanner.
+# CI and scripts/test-gitleaks-contract.py require exactly 8.30.1.
+# The built-in global allowlist exempts every path containing gitleaks.toml.
+# Use its byte-pinned full rules with that filename exemption removed (and
+# upstream's trailing blank line normalized; no detecting rules are changed).
+# This path is resolved from the repository working directory, not this file.
+[extend]
+path = "scripts/security/gitleaks-default.toml"
+
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Reviewed deterministic fixtures, public installed-app client value, prose and exact error/usage identifiers."
+regexes = [
+  # Fixed encryption/HMAC keys in testdb, redirect, callback and Slack tests.
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef$''',
+  # RFC 6455 handshake nonce.
+  '''^dGhlIHNhbXBsZSBub25jZQ==$''',
+  # Generic assignment rule also sees this guardrail fixture after PAT filtering.
+  '''^g[h]p_aB3dE5gH7jK9mN1pQ3sT5vW7yZ0bC2eF4hJ6$''',
+  # accept_gateway_jwt_test, retired trustplane reason and architecture prose.
+  '''^3f1c9b70-key$''',
+  '''^RC\.API_KEY_SCOPE_MISSING\.v1$''',
+  '''^OIDC/Keycloak$''',
+  # Reviewed prose/env-name fragments and synthetic fixtures.
+  '''^consent/audience/organization$''',
+  '''^JWT_SIGNING_SECRET=$''',
+  '''^TOKAMAK_DELEGATION_JWKS_URL=$''',
+  '''^synthetic-mcp-e2e-encryption-secret$''',
+  '''^idempotency-1$''',
+  # Benchmark prompt_cache_key and migration/session/analytics dimension IDs.
+  '''^0b0c7a4e-2c1e-4f6e-9f3d-1a2b3c4d5e6f$''',
+  '''^0d1b8c1e-7f2a-4c3b-9e5d-6a7b8c9d0e1f$''',
+  '''^a3f1c5d2-8b4e-4f6a-9c7d-1e2f3a4b5c6d$''',
+  '''^b3f1c5d2-8b4e-4f6a-9c7d-1e2f3a4b5c6d$''',
+  '''^b4f1c5d2-8b4e-4f6a-9c7d-1e2f3a4b5c6e$''',
+  # auth postgres/apikey_default_team.go error reason IDs.
+  '''^9eac0e5f-9017-443b-b26f-abec791f31b9$''',
+  '''^3e1701bc-a9b4-43b2-b888-3d0eb5d32ddd$''',
+  '''^56e4a8c1-d04d-4776-a65a-365b803a1544$''',
+  '''^1c4a2315-1aa7-4205-bda2-58f4a7c6ca95$''',
+  # core accesspolicyrepo, team hierarchy, org_invite and RBAC error reason IDs.
+  '''^6d2a9f14-8c3e-4b71-a0d5-1e9f7b2c4a01$''',
+  '''^b1c1b4c9-6d7e-4b47-9d1b-1b3c2a8f4d01$''',
+  '''^3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a$''',
+  '''^6c8d4f0b-2a57-4193-cbd4-0f3b5a7e9d24$''',
+  '''^7d9e5a1c-3b68-42a4-dce5-1a4c6b8f0e35$''',
+  '''^6b0e8f4a-1c53-4f7c-9c1e-8a2f5d3b9e70$''',
+  '''^2e7ca261-4d0b-4e4a-a7f2-60192fc482dc$''',
+  # core claudepoolrepo error reason IDs (not pool credentials).
+  '''^c3f2e4d5-6b70-4182-8c93-1e4f5a6b7c83$''',
+  '''^d4a3f5e6-7c81-4293-9da4-2f5a6b7c8d94$''',
+  '''^e5b4a6f7-8d92-43a4-8eb5-3a6b7c8d9ea5$''',
+  '''^f6c5b7a8-9ea3-44b5-9fc6-4b7c8d9eafb6$''',
+  '''^07d6c8b9-afb4-45c6-8ad7-5c8d9eafb0c7$''',
+  '''^29f8eadb-c1d6-47e8-8cf9-7eafb0c1d2e9$''',
+  '''^3a09fbec-d2e7-48f9-9d0a-8fb0c1d2e3fa$''',
+  '''^4b1a0cfd-e3f8-490a-8e1b-90c1d2e3f40b$''',
+  '''^5c2b1d0e-f409-4a1b-9f2c-a1d2e3f4051c$''',
+  '''^6d3c2e1f-051a-4b2c-8a3d-b2e3f405162d$''',
+  # Reviewed false positives: an auth-sync error reason ID and a browser test's fictitious identity-provider subject. Neither is a credential.
+  '''^1c6e8a24-5b97-4f3d-8e02-7a4d9c1b6e35$''',
+  '''^5f0c2b1e-8d4a-4c6e-9b7f-2a1d3e4f5a6b$''',
+]
+
+[[rules.allowlists]]
+description = "Historical public account identifier in the gateway delegation-refusal fixture; not a credential."
+# Exact value only; no other account ids are exempted.
+regexes = ['''^[u]sr_0123456789abcdef0123456789abcdef$''']
+
+[[rules]]
+id = "aws-access-token"
+[[rules.allowlists]]
+description = "Exact synthetic capture and guardrail detector fixtures."
+regexes = ['''^A[K]IAABCDEFGHIJKLMNOP$''', '''^A[K]IAZ7Q4W2E6R3T5Y7UA$''']
+
+[[rules]]
+id = "github-pat"
+[[rules.allowlists]]
+description = "Exact synthetic guardrail fixture, also used in its local evidence record."
+regexes = ['''^g[h]p_aB3dE5gH7jK9mN1pQ3sT5vW7yZ0bC2eF4hJ6$''']
+
+
+[[rules]]
+id = "stripe-access-token"
+[[rules.allowlists]]
+description = "Exact synthetic guardrail, redactor, CLI mask, gateway and Stripe expansion fixtures."
+regexes = [
+  '''^s[k]_live_0123456789abcdef0123456789abcdef$''',
+  '''^s[k]_live_expansiontest$''',
+  '''^s[k]_live_management$''',
+]
+
+[[rules]]
+id = "curl-auth-header"
+[[rules.allowlists]]
+description = "Exact truncated documentation placeholder, not its credential-shaped extensions."
+regexes = ['''^s[k]_live_\.\.\.$''']
+
+[[rules]]
+id = "aws-amazon-bedrock-api-key-short-lived"
+[[rules.allowlists]]
+description = "Only the exact upstream detector-definition line, never a Bedrock credential assignment."
+regexTarget = "line"
+# Gitleaks includes the preceding newline in non-first-line finding slices.
+regexes = ["""(?m)^regex = '''b[e]drock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t'''$"""]
+
+[[rules]]
+id = "private-key"
+[[rules.allowlists]]
+description = "Exact historical Go expression assembling a synthetic PEM body, not a PEM key."
+regexes = ['''^-----BEGIN [R]SA PRIVATE KEY-----\\n" \+ strings\.Repeat\("MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7MaGqs1bYw\\n", 4\) \+ "-----END RSA PRIVATE KEY-----$''']

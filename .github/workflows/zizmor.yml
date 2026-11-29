@@ -1,0 +1,100 @@
+name: zizmor
+
+# Static analysis for `.github/workflows/**`. Fails the PR on any finding
+# not silenced in `.github/zizmor.yml`.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/actions/**"
+      - ".github/zizmor.yml"
+      - ".github/scripts/**"
+      # Every compose file, not only compose*.yml: compose.yml `include:`s
+      # infrastructure.yml, services-*.yml, apps-*.yml and observability.yml,
+      # and the suite runs `docker compose config` over all of them.
+      - "infra/docker/tokamak/*.yml"
+      - "infra/docker/tokamak/Makefile"
+      # setup-go below reads its Go version from here.
+      - "tokamak-services/services/core/go.mod"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - ".github/actions/**"
+      - ".github/zizmor.yml"
+      - ".github/scripts/**"
+      - "infra/docker/tokamak/*.yml"
+      - "infra/docker/tokamak/Makefile"
+      - "tokamak-services/services/core/go.mod"
+  workflow_dispatch:
+
+concurrency:
+  group: zizmor-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: audit workflows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # sticky comment with the report
+    env:
+      # zizmor emits ANSI colors by default; they render as garbled bytes
+      # inside the markdown code block in the sticky PR comment.
+      NO_COLOR: "1"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+
+      # Pin zizmor: an unpinned `uvx zizmor` tracks latest, so a new release can
+      # start failing unrelated PRs on freshly-added audits. v1.30.0 (2026-08-30)
+      # added `self-repository`, which flags a pre-existing idiom. Pinned to the last green version until that idiom is fixed and
+      # this pin is bumped in a dedicated follow-up.
+      # Two passes: a non-blocking one that captures output for the PR
+      # comment + summary, then a gating one (last step) that fails the job.
+      - name: zizmor (report)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uvx zizmor@1.29.0 --config .github/zizmor.yml --format=plain .github/workflows | tee zizmor.txt
+        continue-on-error: true
+
+      - name: Build report markdown
+        if: always()
+        run: |
+          {
+            echo "## 🌈 zizmor — GitHub Actions audit"
+            echo
+            echo "Static analysis of \`.github/workflows/**\` for common CI/CD security issues. The PR check fails on any finding not silenced in \`.github/zizmor.yml\`."
+            echo
+            echo "<details><summary>Full report</summary>"
+            echo
+            echo '```'
+            if [ -s zizmor.txt ]; then cat zizmor.txt; else echo "No findings."; fi
+            echo '```'
+            echo
+            echo "</details>"
+          } > zizmor.md
+
+      - name: Publish to job summary
+        if: always()
+        run: cat zizmor.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Skipped on fork PRs — GITHUB_TOKEN is read-only there.
+      - name: Comment scan results on PR
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: marocchino/sticky-pull-request-comment@0ea0beb66eb9baf113663a64ec522f60e49231c0 # v3.0.4
+        with:
+          header: zizmor
+          path: zizmor.md
+
+      - name: zizmor (gate)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uvx zizmor@1.29.0 --config .github/zizmor.yml --format=plain .github/workflows

@@ -1,0 +1,90 @@
+HTTP 429
+Content-Type: application/json; charset=utf-8
+Retry-After: 60
+X-Ratelimit-Limit-Requests: 100
+X-Ratelimit-Remaining-Requests: 0
+X-Ratelimit-Reset: 1790596800
+X-Ratelimit-Retry-After: 60
+X-Ratelimit-Scope: organization
+
+{
+  "budget": {
+    "mode": "",
+    "policy_id": 12,
+    "resets_at": "2026-09-28T12:00:00Z",
+    "scope_kind": "organization",
+    "window_kind": "fixed"
+  },
+  "error": {
+    "code": "usage_limit_exceeded",
+    "message": "usage limit exceeded for organization policy 12",
+    "param": null,
+    "type": "rate_limit_error"
+  },
+  "result": {
+    "allowed": false,
+    "decisions": null,
+    "violations": [
+      {
+        "policy": {
+          "id": 12,
+          "scope_kind": "organization",
+          "scope_id": 9,
+          "allocation": "",
+          "window_kind": "",
+          "window_seconds": 3600,
+          "time_zone": "",
+          "limit_requests": 100,
+          "model_ids": null,
+          "model_patterns": null,
+          "exclude_org_key": false,
+          "enabled": true,
+          "enforcement_mode": "",
+          "alert_thresholds": null,
+          "created_at": "0001-01-01T00:00:00Z",
+          "updated_at": "0001-01-01T00:00:00Z"
+        },
+        "window": {
+          "id": 0,
+          "policy_id": 0,
+          "subject_key": "",
+          "window_start": "0001-01-01T00:00:00Z",
+          "window_end": "0001-01-01T00:00:00Z",
+          "used_requests": 0,
+          "used_total_tokens": 0,
+          "used_cost_usd": "0",
+          "reserved_requests": 0,
+          "reserved_total_tokens": 0,
+          "reserved_cost_usd": "0",
+          "status": "",
+          "created_at": "0001-01-01T00:00:00Z",
+          "updated_at": "0001-01-01T00:00:00Z"
+        },
+        "subject_key": "organization:9",
+        "would_exceed": true,
+        "remaining": {
+          "requests": 0,
+          "total_tokens": 0,
+          "cost_usd": "0"
+        },
+        "used": {
+          "requests": 100,
+          "total_tokens": 0,
+          "cost_usd": "0"
+        },
+        "reserved": {
+          "requests": 0,
+          "total_tokens": 0,
+          "cost_usd": "0"
+        },
+        "limit": {
+          "requests": 100
+        },
+        "period_start": "0001-01-01T00:00:00Z",
+        "period_end": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "retry_after_seconds": 60,
+    "reset_at": "2026-09-28T12:00:00Z"
+  }
+}

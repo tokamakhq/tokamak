@@ -1,0 +1,43 @@
+# Local S3 for data capture: MinIO on :19000 (API) / :19001 (console) with two
+# buckets — `tokamak-capture` (the platform bucket core writes to by default
+# with the ARCHIVE_S3_* values below) and `org-capture` (an organization's
+# "own" bucket for exercising destinations). Use with `--profile capture`:
+#
+#   ARCHIVE_S3_BUCKET=tokamak-capture ARCHIVE_S3_ENDPOINT=http://capture-minio:9000 \
+#   ARCHIVE_S3_ACCESS_KEY_ID=tokamak ARCHIVE_S3_SECRET_ACCESS_KEY=tokamak-capture-dev \
+#   CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS=true \
+#   docker compose ... -f compose.capture.yml --profile capture up -d
+#
+# CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS=true is what lets an organization
+# destination point at http://capture-minio:9000 (http, private address); off,
+# core refuses any org endpoint that is not https on a public host. The
+# platform bucket (ARCHIVE_S3_*) is operator config and needs no flag.
+services:
+  capture-minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: tokamak
+      MINIO_ROOT_PASSWORD: tokamak-capture-dev
+    ports:
+      - "19000:9000"
+      - "19001:9001"
+    volumes:
+      - capture-minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    profiles: ["capture"]
+  capture-minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    depends_on:
+      capture-minio:
+        condition: service_healthy
+    entrypoint: >
+      sh -c "mc alias set local http://capture-minio:9000 tokamak tokamak-capture-dev &&
+             mc mb -p local/tokamak-capture && mc mb -p local/org-capture && echo buckets-ready"
+    profiles: ["capture"]
+volumes:
+  capture-minio-data:

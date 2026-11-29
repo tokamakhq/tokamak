@@ -1,0 +1,10 @@
+HTTP 429
+Content-Type: application/json; charset=utf-8
+Retry-After: 2
+
+{
+  "error": "concurrency_limit",
+  "message": "concurrency_limit",
+  "retry_after_seconds": 2,
+  "retryable": true
+}

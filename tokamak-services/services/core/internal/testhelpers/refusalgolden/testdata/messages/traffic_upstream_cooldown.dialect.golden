@@ -1,0 +1,14 @@
+HTTP 429
+Content-Type: application/json; charset=utf-8
+Retry-After: 60
+
+{
+  "error": {
+    "code": "upstream_cooldown",
+    "message": "The upstream provider for this request is cooling down after it rate-limited Tokamak. Retry after 60 seconds.",
+    "type": "rate_limit_error"
+  },
+  "retry_after_seconds": 60,
+  "retryable": true,
+  "type": "error"
+}

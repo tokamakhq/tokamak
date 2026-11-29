@@ -1,0 +1,40 @@
+{
+  "_comment": "Provider presets for scripts/onboard/onboard.py. Prices are kept only for the synthetic demo upstream: real providers change prices and model ids, so the operator supplies (and confirms) them. Prices are USD per 1M tokens.",
+  "demo": {
+    "label": "Demo upstream (bundled stub, no external account)",
+    "vendor": "custom",
+    "base_url": "http://usagestub:9876/v1",
+    "api_key": "stub-key-not-checked",
+    "key_required": false,
+    "synthetic": true,
+    "requires_service": "usagestub",
+    "models": [
+      {"id": "usagestub-mini", "price_in_per_million": "1000", "price_out_per_million": "2000"}
+    ],
+    "expect": {"_comment": "The stub reports 13 prompt tokens, 3 of them cache reads: metered as 10 billable prompt + 3 cache-read + 7 completion tokens, USD 0.024 per request at the demo prices.", "prompt_tokens": 10, "cache_read_tokens": 3, "completion_tokens": 7, "cost_usd": "0.024"}
+  },
+  "openai": {
+    "label": "OpenAI",
+    "vendor": "openai",
+    "base_url": "https://api.openai.com/v1",
+    "key_env": "OPENAI_API_KEY",
+    "key_required": true,
+    "price_help": "https://openai.com/api/pricing/"
+  },
+  "anthropic": {
+    "label": "Anthropic",
+    "vendor": "anthropic",
+    "base_url": "https://api.anthropic.com/v1",
+    "key_env": "ANTHROPIC_API_KEY",
+    "key_required": true,
+    "price_help": "https://www.anthropic.com/pricing"
+  },
+  "compatible": {
+    "label": "Any OpenAI-compatible endpoint (vLLM, Ollama, LiteLLM, another gateway)",
+    "vendor": "custom",
+    "base_url": null,
+    "key_env": "ONBOARD_PROVIDER_KEY",
+    "key_required": false,
+    "price_help": "your provider's pricing page; use 0 for a self-hosted model"
+  }
+}

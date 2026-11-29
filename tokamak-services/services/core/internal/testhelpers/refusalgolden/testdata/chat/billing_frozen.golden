@@ -1,0 +1,11 @@
+HTTP 403
+Content-Type: application/json; charset=utf-8
+
+{
+  "billing": {
+    "code": "billing_frozen",
+    "retryable": false
+  },
+  "error": "billing_frozen",
+  "message": "This organization's billing is frozen pending review of a payment dispute. Balances remain visible and deposits are accepted; inference is refused until the freeze is lifted."
+}

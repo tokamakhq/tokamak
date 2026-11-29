@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.S.Organization.Name}} · Monthly usage report · {{.S.Period.Label}}</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<div class="page">
+
+<header class="rep">
+  <div>
+    <div class="brand">TOKAMAK</div>
+    <h1>Monthly usage report</h1>
+    <div style="font-size:16px;font-weight:500">{{.S.Organization.Name}} · {{.S.Period.Label}}</div>
+    <div class="sub">{{.PeriodRange}} UTC · compared with {{.S.Previous.Label}}</div>
+  </div>
+</header>
+{{if .S.Partial}}
+<div class="partial"><b>Month to date.</b> {{.S.Period.Label}} had not ended when this report was generated ({{.Generated}} UTC), so its figures are partial and will change.</div>
+{{end}}
+
+<section>
+  <div class="sec-hd"><h2><span class="n">01</span>Summary</h2><span class="note">Change vs {{.S.Previous.Label}} ({{.S.Previous.Days}} days; per-day rate in brackets)</span></div>
+  <div class="kpis">
+    <div class="kpi hero">
+      <div class="k">Usage cost</div>
+      <div class="v">{{usd .S.Summary.CostUSD}}</div>
+      <div class="d">{{if .S.Summary.CostChange}}<span class="chg">{{chg .S.Summary.CostChange}}</span> from {{usd .S.Summary.PrevCostUSD}} · <span class="chg">[{{chg .S.Summary.CostPerDayChange}}/day]</span>{{else}}No usage in {{.S.Previous.Label}}{{end}}</div>
+      <div class="d">Recorded at catalog prices when each request was served.</div>
+    </div>
+    <div class="kpi"><div class="k">Requests</div><div class="v">{{num .S.Summary.Requests}}</div><div class="d">{{if .S.Summary.RequestsChange}}<span class="chg">{{chg .S.Summary.RequestsChange}}</span> from {{num .S.Summary.PrevRequests}}{{else}}—{{end}}</div></div>
+    <div class="kpi"><div class="k">Tokens</div><div class="v">{{tok .S.Summary.TotalTokens}}</div><div class="d">{{if .S.Summary.TokensChange}}{{chg .S.Summary.TokensChange}} · {{end}}{{.CacheShare}} are cache reads</div></div>
+    <div class="kpi"><div class="k">Active members</div><div class="v">{{num .S.Summary.ActiveMembers}} <span style="font-size:14px;color:var(--muted-fg)">/ {{num .S.Summary.RosterMembers}}</span></div><div class="d">{{.MembersDelta}}</div></div>
+    <div class="kpi"><div class="k">Active API keys</div><div class="v">{{num .S.Summary.ActiveKeys}}</div><div class="d">{{.KeysDelta}}</div></div>
+    <div class="kpi"><div class="k">Models used</div><div class="v">{{.S.Summary.Models}}</div><div class="d">{{num .S.Summary.ModelIDs}} model IDs across providers</div></div>
+    <div class="kpi"><div class="k">Error rate</div><div class="v">{{if .S.Summary.ErrorRate}}{{pctp .S.Summary.ErrorRate}}{{else}}—{{end}}</div><div class="d">{{.ErrorDelta}}</div></div>
+  </div>
+  {{if .S.Brief}}
+  <div class="headline">
+    <b>Month in brief</b> <span class="tag">Written from the figures below</span>
+    <ul>{{range .S.Brief}}<li>{{.}}</li>{{end}}</ul>
+  </div>
+  {{end}}
+</section>
+
+<section>
+  <div class="sec-hd"><h2><span class="n">02</span>Daily usage cost</h2><span class="note">UTC days{{if .S.Summary.BusiestDay}} · peak {{.PeakLabel}}{{end}}</span></div>
+  <div class="chart">
+    <div class="legend"><span><span class="sw" style="background:var(--primary)"></span>Usage cost per day</span>{{if .S.Daily.PrevMonthHasUsage}}<span><span class="sw" style="background:var(--muted-fg);height:2px;vertical-align:3px"></span>{{.S.Previous.Label}} daily average ({{usd .S.Daily.PrevDailyAvgUSD}})</span>{{end}}</div>
+    {{.Chart}}
+  </div>
+</section>
+
+<section>
+  <div class="sec-hd"><h2><span class="n">03</span>Usage by team</h2><span class="note">Team assigned from the API key used for each request</span></div>
+  <table>
+    <thead><tr><th>Team</th><th class="num">Roster</th><th class="num">Members using</th><th class="num">Requests</th><th class="num">Usage cost</th>{{if .S.Teams.PrevRecorded}}<th class="num">vs {{.PrevShort}}</th>{{end}}<th class="num">Share</th></tr></thead>
+    <tbody>
+    {{range .S.Teams.Rows}}<tr><td>{{.Name}}</td><td class="num">{{num .Roster}}</td><td class="num">{{num .MembersUsing}}</td><td class="num">{{num .Requests}}</td><td class="num">{{usd .CostUSD}}</td>{{if $.S.Teams.PrevRecorded}}<td class="num">{{mchg .CostUSD .PrevCostUSD}}</td>{{end}}<td class="num">{{bar .Share}}</td></tr>
+    {{end}}
+    {{if .S.Teams.Idle}}<tr class="sub"><td>{{.IdleNames}}</td><td class="num">{{num .IdleRoster}}</td><td class="num">0</td><td class="num">0</td><td class="num">$0.00</td>{{if .S.Teams.PrevRecorded}}<td></td>{{end}}<td class="num">0%</td></tr>{{end}}
+    {{with .S.Teams.NoTeam}}<tr><td>No team <span class="tag warn">⚠ keys not bound to a team</span></td><td class="num">—</td><td class="num">{{num .MembersUsing}}</td><td class="num">{{num .Requests}}</td><td class="num">{{usd .CostUSD}}</td>{{if $.S.Teams.PrevRecorded}}<td class="num">{{mchg .CostUSD .PrevCostUSD}}</td>{{end}}<td class="num">{{bar .Share}}</td></tr>{{end}}
+    <tr class="total"><td>Total</td><td class="num">{{num .S.Summary.RosterMembers}}</td><td class="num">{{num .S.Summary.ActiveMembers}}</td><td class="num">{{num .S.Summary.Requests}}</td><td class="num">{{usd .S.Summary.CostUSD}}</td>{{if .S.Teams.PrevRecorded}}<td class="num">{{chgOr .S.Summary.CostChange}}</td>{{end}}<td class="num">100%</td></tr>
+    </tbody>
+  </table>
+  {{if not .S.Teams.PrevRecorded}}<p class="note" style="margin:6px 2px 0">No {{.S.Previous.Label}} comparison: requests that month carry no team. A member can appear under a team and under "No team", so Members using can add up to more than the total.</p>{{else}}<p class="note" style="margin:6px 2px 0">A member can appear under a team and under "No team", so Members using can add up to more than the total.</p>{{end}}
+</section>
+
+<section>
+  <div class="sec-hd"><h2><span class="n">04</span>Usage by model</h2><span class="note">The same model through different providers is combined</span></div>
+  <table>
+    <thead><tr><th>Model</th><th class="num">Requests</th><th class="num">Input tok</th><th class="num">Output tok</th><th class="num">Cache read</th><th class="num">Usage cost</th><th class="num">Share</th></tr></thead>
+    <tbody>
+    {{range .S.Models.Top}}<tr><td>{{.Model}}</td><td class="num">{{num .Requests}}</td><td class="num">{{tok .InputTokens}}</td><td class="num">{{tok .OutputTokens}}</td><td class="num">{{tok .CacheReadTokens}}</td><td class="num">{{usd .CostUSD}}</td><td class="num">{{bar .Share}}</td></tr>
+    {{end}}
+    {{with .S.Models.Other}}<tr class="sub"><td>{{.Model}}</td><td class="num">{{num .Requests}}</td><td class="num">{{tok .InputTokens}}</td><td class="num">{{tok .OutputTokens}}</td><td class="num">{{tok .CacheReadTokens}}</td><td class="num">{{usd .CostUSD}}</td><td class="num">{{bar .Share}}</td></tr>{{end}}
+    <tr class="total"><td>Total</td><td class="num">{{num .S.Summary.Requests}}</td><td class="num">{{tok .S.Summary.InputTokens}}</td><td class="num">{{tok .S.Summary.OutputTokens}}</td><td class="num">{{tok .S.Summary.CacheReadTokens}}</td><td class="num">{{usd .S.Summary.CostUSD}}</td><td class="num">100%</td></tr>
+    </tbody>
+  </table>
+  <p class="note" style="margin:6px 2px 0">Cache writes total {{tok .S.Summary.CacheWriteTokens}} tokens and are not shown as a column. models.csv lists every recorded model ID.</p>
+</section>
+
+<section>
+  <div class="sec-hd"><h2><span class="n">05</span>Top members</h2><span class="note">Top {{len .S.Members.ByCost}} of {{num .S.Summary.ActiveMembers}} active members{{if .S.Summary.ActiveAgents}} and {{num .S.Summary.ActiveAgents}} {{if eq .S.Summary.ActiveAgents 1}}agent{{else}}agents{{end}}{{end}} · full list in members.csv</span></div>
+  <div class="two tight">
+    <table>
+      <thead><tr><th>#</th><th>By usage cost</th><th class="num">Usage cost</th><th class="num">vs {{.PrevShort}}</th></tr></thead>
+      <tbody>
+      {{range $i, $m := .S.Members.ByCost}}<tr><td>{{inc $i}}</td><td><div class="name">{{memberName $m}}</div><div class="sub">{{teamOf $m}}</div></td><td class="num">{{usd $m.CostUSD}}</td><td class="num">{{mchg $m.CostUSD $m.PrevCostUSD}}</td></tr>
+      {{end}}
+      {{if .S.Members.OthersCount}}<tr class="sub"><td></td><td>{{.S.Members.OthersCount}} other members</td><td class="num">{{usd .S.Members.OthersCost}}</td><td></td></tr>{{end}}
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>#</th><th>By tokens</th><th class="num">Tokens</th><th class="num">Cached</th><th class="num">vs {{.PrevShort}}</th></tr></thead>
+      <tbody>
+      {{range $i, $m := .S.Members.ByTokens}}<tr><td>{{inc $i}}</td><td><div class="name">{{memberName $m}}</div><div class="sub">{{teamOf $m}}</div></td><td class="num">{{tok $m.TotalTokens}}</td><td class="num">{{if $m.CachedShare}}{{pctp $m.CachedShare}}{{else}}—{{end}}</td><td class="num">{{tchg $m.TotalTokens $m.PrevTokens $m.PrevCostUSD}}</td></tr>
+      {{end}}
+      {{if .S.Members.OthersCount}}<tr class="sub"><td></td><td>{{.S.Members.OthersCount}} other members</td><td class="num">{{tok .S.Members.OthersTokens}}</td><td></td><td></td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="note" style="margin:6px 2px 0">Tokens include input, output and cache tokens. "Cached" is the share of a member's tokens read from cache, which are much cheaper than other tokens; that is why the two rankings differ. "New" means under $1 or no usage in {{.S.Previous.Label}}. Team is the member's most-used team in {{.S.Period.Label}}.{{if .S.Members.Departed}} {{.S.Members.Departed}} members active in {{.S.Previous.Label}} had no usage in {{.S.Period.Label}}.{{end}}</p>
+</section>
+
+<section>
+  <div class="sec-hd"><h2><span class="n">06</span>Reliability and routing</h2><span class="note">{{if not .S.Reliability.PrevRecorded}}Latency and errors were not recorded in {{.S.Previous.Label}}{{end}}</span></div>
+  <div class="two">
+    <table>
+      <thead><tr><th>Reliability</th><th class="num">{{.S.Period.Label}}</th>{{if .S.Reliability.PrevRecorded}}<th class="num">{{.S.Previous.Label}}</th>{{end}}</tr></thead>
+      <tbody>
+        <tr><td>Error rate</td><td class="num">{{if .S.Reliability.ErrorRate}}{{pctp .S.Reliability.ErrorRate}} ({{num .S.Reliability.ErrorCount}}){{else}}—{{end}}</td>{{if .S.Reliability.PrevRecorded}}<td class="num">{{if .S.Reliability.PrevErrorRate}}{{pctp .S.Reliability.PrevErrorRate}}{{end}}</td>{{end}}</tr>
+        <tr><td>Latency p50 / p95</td><td class="num">{{durp .S.Reliability.P50MS}} / {{durp .S.Reliability.P95MS}}</td>{{if .S.Reliability.PrevRecorded}}<td class="num">{{durp .S.Reliability.PrevP50MS}} / {{durp .S.Reliability.PrevP95MS}}</td>{{end}}</tr>
+        <tr><td>Time to first token p95</td><td class="num">{{durp .S.Reliability.TTFTP95MS}}</td>{{if .S.Reliability.PrevRecorded}}<td></td>{{end}}</tr>
+        <tr><td>Streaming share</td><td class="num">{{if .S.Reliability.StreamShare}}{{pctp .S.Reliability.StreamShare}}{{else}}—{{end}}</td>{{if .S.Reliability.PrevRecorded}}<td></td>{{end}}</tr>
+        {{if .ErrorList}}<tr class="sub"><td colspan="{{if .S.Reliability.PrevRecorded}}3{{else}}2{{end}}">Errors: {{.ErrorList}}</td></tr>{{end}}
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>tokamak/auto router</th><th class="num">{{.S.Period.Label}}</th></tr></thead>
+      <tbody>
+      {{with .S.Routing}}
+        <tr><td>Requests routed</td><td class="num">{{num .Requests}} ({{pct .RoutedShare}})</td></tr>
+        <tr><td>Tier mix, {{$.TierNames}}</td><td class="num">{{$.TierShares}}</td></tr>
+        <tr><td>Usage cost of routed requests</td><td class="num">{{usd .CostUSD}}</td></tr>
+        <tr><td>Estimated saving vs strongest tier</td><td class="num">{{usd .SavingsUSD}}</td></tr>
+        <tr><td>Classifier fallbacks</td><td class="num">{{num .Fallbacks}}</td></tr>
+        <tr class="sub"><td colspan="2">The saving is an estimate based on catalog prices. It is not a credit.</td></tr>
+      {{else}}
+        <tr class="sub"><td colspan="2">No request named tokamak/auto in {{.S.Period.Label}}.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{{with .S.Sessions}}
+<section>
+  <div class="sec-hd"><h2><span class="n">07</span>Coding sessions</h2><span class="note">Shown because the organization's Insights feature is on</span></div>
+  <div class="kpis">
+    <div class="kpi"><div class="k">Sessions</div><div class="v">{{num .Sessions}}</div><div class="d">{{if .PrevSessions}}{{chgInt .Sessions .PrevSessions}} from {{num .PrevSessions}}{{else}}No session data for {{$.S.Previous.Label}}{{end}}</div></div>
+    <div class="kpi"><div class="k">Members with sessions</div><div class="v">{{num .Members}}</div><div class="d">of {{num $.S.Summary.ActiveMembers}} active</div></div>
+    <div class="kpi"><div class="k">Commits · PRs</div><div class="v">{{num .Commits}} · {{num .PullRequests}}</div><div class="d">+{{num .LinesAdded}} lines (client-reported)</div></div>
+    <div class="kpi"><div class="k">Metered cost in sessions</div><div class="v">{{usd0 .MeteredCostUSD}}</div><div class="d">{{pct .MeteredShare}} of usage cost</div></div>
+  </div>
+  <table style="margin-top:10px">
+    <thead><tr><th>Tool</th><th class="num">Sessions</th><th class="num">Members</th><th class="num">Metered cost</th><th class="num">Share of sessions</th></tr></thead>
+    <tbody>
+    {{range .Clients}}<tr{{if eq .Client "other"}} class="sub"{{end}}><td>{{.Label}}</td><td class="num">{{num .Sessions}}</td><td class="num">{{num .Members}}</td><td class="num">{{usd .MeteredCost}}</td><td class="num">{{bar .Share}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="note" style="margin:6px 2px 0">{{num .RebuiltFromAPI}} of the {{num .Sessions}} sessions were rebuilt from metered requests because the tool sent no telemetry. Active time is reported only for sessions with telemetry.</p>
+</section>
+{{end}}
+
+<footer class="rep">
+  <b>Definitions and data notes</b>
+  <ol>
+    <li>The period is the calendar month in UTC. Comparisons use {{.S.Previous.Label}} ({{.S.Previous.Days}} days), so the per-day rate is shown beside the monthly change. Fields that were not recorded in {{.S.Previous.Label}} are shown without a comparison.</li>
+    <li><b>Usage cost</b> is the cost recorded on each metered request at catalog prices when the request was served. It is not a wallet charge.</li>
+    <li>A request's team comes from its API key. Requests made with keys not bound to a team appear under "No team".</li>
+    {{if .S.Sessions}}<li>Coding sessions combine figures reported by the client (commits, lines, active time) with metered figures. Costs come only from metered requests.</li>{{end}}
+    <li>This report does not include prompt or response content, and nothing in it serves as an invoice.</li>
+  </ol>
+  <div class="attach">CSV bundle: {{range .CSVFiles}}<span>{{.}}</span>{{end}}</div>
+  <div style="margin-top:10px;display:flex;justify-content:space-between"><span>{{.S.Organization.Name}} · Monthly usage report · {{.S.Period.Label}} · generated {{.Generated}} UTC</span><span class="mono">{{.ReportID}}</span></div>
+</footer>
+</div>
+</body>
+</html>

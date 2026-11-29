@@ -1,0 +1,35 @@
+---
+title: Self-Hosting
+description: Run Tokamak on your own infrastructure
+---
+
+Tokamak is fully self-hostable. This section covers everything you need to run it in your own environment — from a single machine to a production cluster.
+
+## What you're deploying
+
+| Service | Port | Purpose |
+|---------|------|---------|
+| **gateway** | 8080 | The only public listener — authentication, RBAC, routing |
+| **core** | 8090 | Cluster-private — routing logic, providers, usage, persistence |
+| **auth** | 8092 | Cluster-private — identities, RBAC store, API keys |
+| **billing** | 8093 | Cluster-private wallets, payments and settlement |
+| **PostgreSQL** | 5432 | Primary database  |
+| **Redis** | 6379 | Optional: shares Claude Pool credential affinity across core replicas (`REDIS_URL`) |
+
+Optional:
+
+| Service | Purpose |
+|---------|---------|
+| Web app | Customer workspace for keys, teams, budgets, usage and credit (port 3001) |
+| Platform console | Separate cross-tenant administration UI (port 3003) |
+| Docs | This documentation site |
+| Prometheus / Grafana / Jaeger / Pyroscope | Observability stack |
+
+Keycloak is optional and is not started by the base Compose stack. If you want OIDC login, point Tokamak at an existing Keycloak installation. For local development, the `compose.keycloak.yml` override runs one for you, and preview-login mode needs no identity provider at all; use either only on a development machine.
+
+## Next steps
+
+1. [Requirements](/self-hosting/requirements) — what you need before you start
+2. [Installation](/self-hosting/installation) — get Tokamak running
+3. [Configuration](/self-hosting/configuration) — the environment variables that matter
+4. [Deployment](/self-hosting/deployment) — Compose profiles, reverse proxy, and production considerations

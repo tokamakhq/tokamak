@@ -1,0 +1,11 @@
+{
+  "name": "tokamak-browser-test",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CDP driver for the tokamak-browser-test Claude skill. Standalone npm project, outside the pnpm workspace.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "puppeteer-core": "^25.16.0"
+  }
+}

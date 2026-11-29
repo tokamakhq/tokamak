@@ -1,0 +1,72 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+!.env.shared.example
+# No trailing slash: matches a `.secrets` FILE as well as the directory, at any
+# depth. `.secrets/` alone would let a plain file named `.secrets` slip through.
+.secrets
+# `.env.*` above does not match the dot-less `env.<name>` convention the web app
+# uses, so a populated env.prod/env.staging would commit silently. env.dev is a
+# tracked template (all secret values empty) and stays allowed.
+tokamak-web/env.*
+!tokamak-web/env.dev
+
+# Scratch files the Codex companion writes into the repo root when a review prompt
+# is handed to it. They are inputs to a tool, never part of the change, and two of
+# them reached a commit before this rule existed.
+.codex_prompt.txt
+.codex-task-prompt.txt
+
+# Build output
+dist/
+build/
+out/
+.next/
+.source/
+.turbo/
+storybook-static/
+*.tsbuildinfo
+
+# TanStack Router generated / cache
+tokamak-web/.tanstack/
+
+# Go / services build + coverage artifacts
+tokamak-services/tools/tokamak/tokamak
+tokamak-services/**/coverage-*.out
+tokamak-services/coverage*.out
+tokamak-services/tests/e2e/playwright/playwright-report/
+tokamak-services/tests/e2e/playwright/test-results/
+
+
+# E2B template build artifacts (prebuilt Tokamak CLI binaries)
+
+# Tokamak history — per-session artifacts, not source
+.tokamak/history/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+
+
+# Local scratch space — notes, screenshots, run artifacts. Never committed.
+todos/
+/scratch/
+
+# Local gitleaks scan reports (see .github/workflows/gitleaks.yml + .gitleaks.toml).
+gitleaks-*.json
+
+# Claude Code: per-person settings and worktrees stay local; one-off skill
+# scripts go in scratch/ and move to scripts/ only when reusable
+# (see .claude/skills/tokamak-browser-test/SKILL.md, "Script index").
+.claude/settings.local.json
+.claude/worktrees/
+.claude/skills/**/scratch/
+.tokamak-onboard/

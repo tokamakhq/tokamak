@@ -1,0 +1,99 @@
+---
+title: Installation
+description: Get Tokamak running on your own infrastructure
+---
+
+Install Tokamak with Docker Compose. All commands below are run from the repository root.
+
+## 1. Clone the repository
+
+```bash
+git clone https://github.com/tokamakhq/tokamak.git
+cd tokamak
+```
+
+## 2. Generate the environment file
+
+```bash
+make tokamak-setup
+```
+
+This writes `tokamak-services/.env` from the shipped template and scaffolds the supporting directories. Open the file and fill in your values.
+
+At minimum you need a database DSN and a set of Compose profiles:
+
+```bash
+# Which service groups to start (see Deployment for the profile list)
+COMPOSE_PROFILES=api,web,admin
+```
+
+<Callout type="warn">
+Every Compose service is profile-gated. If `COMPOSE_PROFILES` is empty, `docker compose up` starts nothing at all.
+</Callout>
+
+See [Configuration](/self-hosting/configuration) for the variables you should review before a production deploy.
+
+## 3. Start services
+
+```bash
+make tokamak-up
+```
+
+On a completely fresh database, use the ordered bring-up instead. It starts Postgres and Redis, then auth and core, waits for their boot migrations to finish, seeds the development service token and recreates auth and core so they pick it up. It does not start the gateway, billing or the frontends, so follow it with `make tokamak-up`:
+
+```bash
+make tokamak-up-dev
+make tokamak-up
+```
+
+You can also start groups individually from the Compose directory:
+
+```bash
+make -C infra/docker/tokamak up-infra     # Postgres + Redis
+make -C infra/docker/tokamak up-api       # gateway + core + auth + billing
+make -C infra/docker/tokamak up-web       # Postgres + Redis + web app + docs
+```
+
+## 4. Verify
+
+```bash
+make tokamak-health
+```
+
+The gateway is the public backend API listener:
+
+```bash
+curl http://localhost:8080/healthz
+```
+
+The web app is at `http://localhost:3001`. Core (`8090`), auth (`8092`) and billing (`8093`) are cluster-private and are not published to the host.
+
+## Database migrations
+
+Core, auth and billing migrate their own schemas on boot — core when `AUTO_MIGRATE=true` (the default), auth and billing always. Migrations use `golang-migrate` and live in `tokamak-services/services/core/migrations/`, `tokamak-services/services/auth/migrations/` and `tokamak-services/services/billing/migrations/`.
+
+To re-run core's migrations, restart it:
+
+```bash
+make -C infra/docker/tokamak db-migrate
+```
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| Nothing starts | Check `COMPOSE_PROFILES` is set in `tokamak-services/.env` |
+| Service won't start | Run `make tokamak-health`; verify the `.env` file exists and has required values |
+| Database errors | Check `DB_POSTGRESQL_WRITE_DSN`, then `make -C infra/docker/tokamak db-migrate` |
+| Port conflicts | Check `docker ps` for containers already bound to 8080, 5432, 6379, 3000 or 3001 |
+
+```bash
+make tokamak-logs                                    # All service logs
+make -C infra/docker/tokamak logs-api                # gateway, core, auth
+```
+
+See [Troubleshooting](/self-hosting/troubleshooting) for more.
+
+For a development-only preview login, use the documented `make tokamak-start-preview` target after setup. Before inviting customers, configure production login, providers/models, email and payment services as needed; see [Configuration](/self-hosting/configuration).

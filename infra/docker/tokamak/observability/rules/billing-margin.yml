@@ -1,0 +1,12 @@
+groups:
+  - name: tokamak-billing-margin
+    rules:
+      - alert: TokamakBillingNegativeMargin
+        expr: sum by (cluster, namespace) (increase(tokamak_billing_negative_margin_total[10m])) > 0
+        labels:
+          severity: warning
+          service: tokamak-core
+        annotations:
+          summary: Catalog provider cost exceeds a committed customer charge
+          description: A CAPTURE settlement in the last 10 minutes has negative catalog margin. Inspect billing_settlement_negative_margin logs for the execution, provider, model, pricing version and exact shortfall. Shadow, free and BYOK requests are excluded. This is not realized ledger loss.
+          runbook_url: https://github.com/tokamakhq/tokamak/blob/main/tokamak-services/docs/reference/billing-settlement-observability.md#4-negative-catalog-margin

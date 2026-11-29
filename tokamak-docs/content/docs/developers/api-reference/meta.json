@@ -1,0 +1,16 @@
+{
+  "title": "Endpoints",
+  "pages": [
+    "authentication",
+    "models",
+    "messages",
+    "auto-routing",
+    "systemone",
+    "images",
+    "audio",
+    "speech",
+    "realtime",
+    "web-search",
+    "usage"
+  ]
+}

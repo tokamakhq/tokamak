@@ -1,0 +1,17 @@
+{
+  "kind": "openai",
+  "version": "openai-2026-09-27",
+  "display_name": "OpenAI",
+  "endpoint": "https://api.openai.com/v1",
+  "dialects": ["chat", "responses"],
+  "models": [
+    {"catalog_id": "openai/gpt-6-sol", "upstream": "gpt-6-sol", "recommended": true, "codex_default": true},
+    {"catalog_id": "openai/gpt-6-astra", "upstream": "gpt-6-astra", "recommended": true},
+    {"catalog_id": "openai/gpt-6-luna", "upstream": "gpt-6-luna", "recommended": true},
+    {"catalog_id": "openai/gpt-5.6-sol", "upstream": "gpt-5.6-sol", "recommended": false},
+    {"catalog_id": "openai/gpt-5.6-terra", "upstream": "gpt-5.6-terra", "recommended": true},
+    {"catalog_id": "openai/gpt-5.6-luna", "upstream": "gpt-5.6-luna", "recommended": false},
+    {"catalog_id": "openai/gpt-5.4", "upstream": "gpt-5.4", "recommended": false},
+    {"catalog_id": "openai/gpt-5.4-mini", "upstream": "gpt-5.4-mini", "recommended": false}
+  ]
+}

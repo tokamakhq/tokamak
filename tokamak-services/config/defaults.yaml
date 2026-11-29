@@ -1,0 +1,97 @@
+# Tokamak Default Configuration
+# Generated from pkg/config/types.go
+# DO NOT EDIT MANUALLY - this file is auto-generated
+#
+# To customize, create environment-specific overrides in:
+#   - config/environments/development.yaml
+#   - config/environments/staging.yaml
+#   - config/environments/production.yaml
+
+meta:
+  version: 1.0.0
+  environment: development
+infrastructure:
+  database:
+    postgres:
+      host: api-db
+      port: 5432
+      user: tokamak
+      database: tokamak
+      ssl_mode: disable
+      max_connections: 100
+      max_idle_conns: 5
+      max_open_conns: 15
+      conn_max_lifetime: 30m0s
+  auth:
+    jwt:
+      signing_secret: ""
+      issuer: tokamak
+      access_token_ttl: 1h
+      refresh_token_ttl: 168h
+      system_admin_email: ""
+      oauth_redirect_uri: http://localhost:8080/auth/callback
+    github:
+      client_id: ""
+      client_secret: ""
+services:
+  llm_api:
+    http_port: 8080
+    metrics_port: 9091
+    log_level: info
+    log_format: json
+    auto_migrate: true
+    api_key:
+      prefix: sk_live
+      default_ttl: 2160h0m0s
+      max_ttl: 2160h0m0s
+      max_per_user: 5
+    model_provider_secret: dev-only-model-provider-secret
+    model_sync_enabled: true
+    model_sync_interval_minutes: 60
+    media_storage_backend: s3
+    media_max_bytes: 20971520
+    media_proxy_download: true
+    media_retention_days: 30
+    media_remote_fetch_timeout: 15s
+    media_public_url: http://tokamak-gateway:8080
+    media_s3:
+      endpoint: https://s3.example.com
+      public_endpoint: ""
+      region: us-west-2
+      bucket: platform-dev
+      use_path_style: true
+      url_enabled: false
+  memory_tools:
+    enabled: false
+    http_port: 0
+    embedding:
+      base_url: ""
+      timeout: 0s
+      validate_on_startup: false
+      expected_model: ""
+      expected_dimension: 0
+      retry:
+        enabled: false
+        max_attempts: 0
+        initial_backoff: 0s
+        max_backoff: 0s
+      cache:
+        enabled: false
+        type: ""
+        redis:
+          url: ""
+          key_prefix: ""
+          ttl: 0s
+        memory:
+          max_size: 0
+          ttl: 0s
+      batch:
+        enabled: false
+        max_size: 0
+        timeout: 0s
+      circuit_breaker:
+        enabled: false
+        threshold: 0
+        timeout: 0s
+        max_concurrent: 0
+inference: {}

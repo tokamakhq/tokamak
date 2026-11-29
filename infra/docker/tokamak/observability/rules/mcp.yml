@@ -1,0 +1,25 @@
+groups:
+  - name: tokamak-mcp
+    rules:
+      - alert: TokamakMCPGatewayErrors
+        expr: |
+          (sum by (cluster, namespace) (rate(tokamak_mcp_http_requests_total{component="gateway",status=~"5.."}[5m]))
+          / clamp_min(sum by (cluster, namespace) (rate(tokamak_mcp_http_requests_total{component="gateway"}[5m])), 0.001) > 0.05)
+          and on (cluster, namespace) (sum by (cluster, namespace) (increase(tokamak_mcp_http_requests_total{component="gateway"}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: MCP gateway errors exceed 5 percent
+          description: At least 20 MCP HTTP requests occurred in five minutes. Inspect mcp_http_access logs and the Tokamak MCP Access dashboard. Authorization refusals are excluded from this service-error alert.
+      - alert: TokamakMCPToolFailures
+        expr: |
+          (sum by (cluster, namespace) (rate(tokamak_mcp_protocol_calls_total{method="tools/call",outcome=~"error|timeout|panic"}[5m]))
+          / clamp_min(sum by (cluster, namespace) (rate(tokamak_mcp_protocol_calls_total{method="tools/call"}[5m])), 0.001) > 0.05)
+          and on (cluster, namespace) (sum by (cluster, namespace) (increase(tokamak_mcp_protocol_calls_total{method="tools/call"}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: MCP tool failures exceed 5 percent
+          description: Inspect mcp_protocol_access logs. This includes failures returned inside HTTP 200 responses; permission and input refusals are excluded.

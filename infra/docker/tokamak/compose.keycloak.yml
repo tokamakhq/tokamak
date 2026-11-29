@@ -1,0 +1,138 @@
+# Docker Compose override: real OAuth sign-in against a LOCAL Keycloak, with
+# Tokamak's own email-and-password form, sign-in by emailed code, Google and
+# Microsoft buttons, and a mail catcher for the account emails. No Keycloak, Google or Microsoft
+# account is needed to run it.
+#
+#   docker compose -f compose.yml -f compose.keycloak.yml --profile api --profile web up -d
+#   (add it AFTER compose.preview.yml when both are listed: this file turns
+#   preview mode back off)
+#
+# What it starts and changes:
+#
+#   * keycloak    realm `tokamak` imported from keycloak/realm-tokamak.local.json.
+#                 Browser URL http://localhost:8085 (admin console admin/admin);
+#                 containers use http://keycloak:8080. Tokens always carry the
+#                 browser issuer http://localhost:8085/realms/tokamak.
+#   * realm `acme-idp` (keycloak/realm-acme-idp.local.json) plays a customer's
+#                 corporate identity provider for organization single sign-on:
+#                 users alice@acme.test, gina@globex.test and
+#                 mallory@victim.test (password local-idp-password). Its OIDC
+#                 client is tokamak-oidc / local-idp-oidc-secret, discovery
+#                 http://keycloak:8080/realms/acme-idp/.well-known/openid-configuration;
+#                 its SAML metadata is
+#                 http://keycloak:8080/realms/acme-idp/protocol/saml/descriptor.
+#                 Its SAML client id is the jan realm's issuer at the default
+#                 KEYCLOAK_LOCAL_PORT (8085); rename it if you change the port.
+#   * mailpit     catches every email. Read them at http://localhost:8025.
+#   * tokamak-auth  validates Keycloak tokens and serves /auth/password/*.
+#                   ops@tokamak.local is a platform administrator once you
+#                   create it through the sign-up form, and the tokamak.local
+#                   domain counts as internal.
+#   * tokamak-core  draws the Google and Microsoft buttons from
+#                   /v1/auth-config and proxies the code exchange.
+#
+# The email methods and self sign-up are switched on below as DEFAULTS. Once
+# running, the platform console's Sign-in methods page overrides them live;
+# its "Reset to deployment defaults" returns to what this file sets.
+#
+# The Google and Microsoft buttons redirect to the real providers with
+# placeholder client ids, so they reach the provider's page and stop there.
+# Set KC_GOOGLE_CLIENT_ID / KC_GOOGLE_CLIENT_SECRET and KC_MICROSOFT_CLIENT_ID
+# / KC_MICROSOFT_CLIENT_SECRET (with http://localhost:8085/realms/tokamak/broker/
+# <alias>/endpoint as the provider's redirect URI) before the first start to
+# complete them. The realm is imported once; `docker compose rm -sf keycloak`
+# re-imports it.
+#
+# Everything here is local-dev only: the service-client secret below is a
+# placeholder, Keycloak runs in start-dev mode over HTTP, and TLS is off.
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.6
+    command: ["start-dev", "--import-realm"]
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_LOCAL_PORT:-8085}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      TOKAMAK_AUTH_KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_LOCAL_SERVICE_CLIENT_SECRET:-local-dev-only-not-a-secret}
+      KC_GOOGLE_CLIENT_ID: ${KC_GOOGLE_CLIENT_ID:-replace-with-a-google-oauth-client-id}
+      KC_GOOGLE_CLIENT_SECRET: ${KC_GOOGLE_CLIENT_SECRET:-replace-me}
+      KC_MICROSOFT_CLIENT_ID: ${KC_MICROSOFT_CLIENT_ID:-replace-with-an-entra-application-id}
+      KC_MICROSOFT_CLIENT_SECRET: ${KC_MICROSOFT_CLIENT_SECRET:-replace-me}
+    volumes:
+      - ./keycloak/realm-tokamak.local.json:/opt/keycloak/data/import/realm-tokamak.json:ro
+      # A stand-in for a customer's corporate identity provider, for trying
+      # organization single sign-on (OIDC and SAML) without a real one.
+      - ./keycloak/realm-acme-idp.local.json:/opt/keycloak/data/import/realm-acme-idp.json:ro
+    ports:
+      - "${KEYCLOAK_LOCAL_PORT:-8085}:8080"
+    healthcheck:
+      # The image ships no curl; probe the management port with bash.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    profiles: ["api", "full"]
+
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    profiles: ["api", "full"]
+
+  tokamak-auth:
+    environment:
+      TOKAMAK_AUTH_PREVIEW_AUTH_MODE: oauth
+      TOKAMAK_AUTH_SYSTEM_ADMIN_EMAIL: "${SYSTEM_ADMIN_EMAIL:-},ops@tokamak.local"
+      # The local realm's test domain counts as internal, so accounts made
+      # here pass the internal-or-invited gate.
+      TOKAMAK_AUTH_INTERNAL_EMAIL: "${INTERNAL_EMAIL:-},tokamak.local"
+      TOKAMAK_AUTH_KEYCLOAK_ENABLED: "true"
+      TOKAMAK_AUTH_KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_LOCAL_PORT:-8085}/realms/tokamak
+      TOKAMAK_AUTH_KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/tokamak/protocol/openid-connect/certs
+      TOKAMAK_AUTH_KEYCLOAK_CLIENT_ID: jan-client
+      TOKAMAK_AUTH_KEYCLOAK_BASE_URL: http://keycloak:8080
+      TOKAMAK_AUTH_KEYCLOAK_REALM: tokamak
+      TOKAMAK_AUTH_KEYCLOAK_SERVICE_CLIENT_ID: tokamak-auth
+      TOKAMAK_AUTH_KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_LOCAL_SERVICE_CLIENT_SECRET:-local-dev-only-not-a-secret}
+      TOKAMAK_AUTH_PASSWORD_LOGIN_ENABLED: "true"
+      # Organization SSO fetches provider metadata only from public addresses;
+      # the local stand-in IdP is this Keycloak, reached by its service name.
+      TOKAMAK_AUTH_SSO_ALLOWED_PRIVATE_HOSTS: keycloak
+      TOKAMAK_AUTH_EMAIL_CODE_LOGIN_ENABLED: "true"
+      TOKAMAK_AUTH_SELF_SIGNUP_ENABLED: "true"
+      # Disabling or deleting a user in the realm suspends their Tokamak
+      # access (API keys included) within one interval; re-enabling restores it.
+      TOKAMAK_AUTH_IDP_SYNC_ENABLED: ${TOKAMAK_AUTH_IDP_SYNC_ENABLED:-true}
+      TOKAMAK_AUTH_IDP_SYNC_INTERVAL: ${TOKAMAK_AUTH_IDP_SYNC_INTERVAL:-1m}
+      # The realm's example-app client (realm-tokamak.local.json) as a connected
+      # application: eligibility, directory tokens and delegations.
+      TOKAMAK_AUTH_APPLICATIONS: ${TOKAMAK_AUTH_APPLICATIONS:-example-app=example-app=Example app}
+      TOKAMAK_AUTH_INVITATION_SMTP_HOST: mailpit
+      TOKAMAK_AUTH_INVITATION_SMTP_PORT: "1025"
+      TOKAMAK_AUTH_INVITATION_SMTP_FROM: "Tokamak <noreply@tokamak.local>"
+      TOKAMAK_AUTH_INVITATION_SMTP_REQUIRE_TLS: "false"
+      TOKAMAK_AUTH_INVITATION_APP_URL: http://localhost:${WEB_PORT:-3001}
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  tokamak-core:
+    environment:
+      TOKAMAK_CORE_PREVIEW_AUTH_MODE: oauth
+      TOKAMAK_CORE_OIDC_BASE_URL: http://keycloak:8080
+      TOKAMAK_CORE_OIDC_PUBLIC_URL: http://localhost:${KEYCLOAK_LOCAL_PORT:-8085}
+      TOKAMAK_CORE_OIDC_REALM: jan
+      TOKAMAK_CORE_OIDC_CLIENT_ID: jan-client
+      TOKAMAK_CORE_OAUTH_REDIRECT_URI: http://localhost:${WEB_PORT:-3001}/auth/callback
+      TOKAMAK_CORE_OAUTH_REDIRECT_URIS_EXTRA: http://localhost:${ADMIN_PORT:-3003}/auth/callback
+      TOKAMAK_CORE_LOGIN_METHODS: google,microsoft
+      TOKAMAK_CORE_INTERNAL_EMAIL: "${INTERNAL_EMAIL:-},tokamak.local"

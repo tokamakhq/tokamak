@@ -1,0 +1,91 @@
+packages:
+  - 'tokamak-web'
+  - 'tokamak-admin'
+  - 'tokamak-docs'
+  - 'packages/*'
+  # The end-to-end suite: Playwright specs run against a stack. A workspace member so
+  # `pnpm install --filter @tokamak/qa` resolves it from the root lockfile.
+  - 'qa'
+  # Deliberately excluded from the pnpm workspace:
+  #   tokamak-cli       - Rust project; ships a standalone binary via
+  #                       `cargo build --release`. Owns its own Cargo.lock.
+  #   tokamak-services  - Go multi-module project (its own go.mod per service).
+
+# Shared dependency versions. Workspaces reference them with "catalog:".
+# Centralizing here prevents version drift across web / docs / @tokamak/ui.
+catalog:
+  # React stack (pinned exact — renderer shim compatibility).
+  react: 19.2.3
+  react-dom: 19.2.3
+  '@types/react': ^19.2.14
+  '@types/react-dom': ^19.2.3
+
+  # TypeScript
+  typescript: ^5.9.3
+
+  # Tailwind v4 stack
+  tailwindcss: ^4.2.1
+  '@tailwindcss/vite': ^4.2.1
+  '@tailwindcss/postcss': ^4.2.1
+
+  # Design-system primitives (clsx + tailwind-merge -> cn(); CVA for variants).
+  clsx: ^2.1.1
+  tailwind-merge: ^3.4.0
+  class-variance-authority: ^0.7.1
+
+
+  # Storybook 10.x — react-vite builder (used by @tokamak/ui). 10.x drops the
+  # @vitest/mocker 3.x dependency that 9.x pins (GHSA-82fw-gwwq-j7x9) and is
+  # what @storybook/test-runner 0.26 requires.
+  storybook: ^10.6.2
+  '@storybook/react': ^10.6.2
+  '@storybook/react-vite': ^10.6.2
+  '@storybook/addon-a11y': ^10.6.2
+  '@storybook/addon-themes': ^10.6.2
+  '@vitejs/plugin-react': ^5.1.1
+
+# Dependencies whose build/install scripts are allowed to run. pnpm v10 blocks
+# dependency build scripts by default; trusted natives go here.
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+
+# Scoped overrides. e2e (qa) pins zod exactly; without these, pnpm re-resolves the
+# docs app's fumadocs zod peer as a side effect of the QA suite's devDependencies.
+# Both sit on 4.6.7, above GHSA-mrhx-c7xc-m3w5 (fixed in 4.6.6); move them together.
+overrides:
+  'fumadocs-core>zod': 4.6.7
+  'fumadocs-mdx>zod': 4.6.7
+  'fumadocs-ui>zod': 4.6.7
+  # e2e (qa's runner) pins zod 4.6.1 exactly, through its latest 0.21.x.
+  'e2e>zod': 4.6.7
+  # Security floors keyed on the vulnerable ranges only, for transitive pins
+  # no upstream release lifts. esbuild: rolldown-vite
+  # 7.3.1 (latest) pins its optional esbuild peer to ^0.27; GHSA-g7r4-m6w7-qqqr
+  # is fixed in 0.28.1. uuid: jest-junit, istanbul-lib-processinfo and
+  # @storybook/test-runner pin ^8.3.2; GHSA-w5hq-g745-h8pq is fixed in 11.1.1,
+  # which still ships the CommonJS build they require().
+  'esbuild@>=0.27.3 <0.28.1': ^0.28.1
+  'uuid@<11.1.1': ^11.1.1
+  # sprintf-js has no fixed release (GHSA-hp3w-g68c-fv3c). Its only path is
+  # @istanbuljs/load-nyc-config (latest 1.1.0) -> js-yaml 3 -> argparse 1, and
+  # load-nyc-config only calls js-yaml's load(), which js-yaml 4 keeps (safe by
+  # default). js-yaml 4 uses argparse 2, which has no sprintf-js dependency.
+  '@istanbuljs/load-nyc-config>js-yaml': ^4.3.2
+  # undici: the qa suite's ai-sdk stack resolves 7.30.0 (GHSA-4qv8-2p9j-2685,
+  # GHSA-f72v-6w45-q472, GHSA-xjj6-f33q-929c; fixed in 7.30.1 on the 7.x line).
+  # follow-redirects: @storybook/test-runner -> axios pins 1.16.0
+  # (GHSA-8r9p-f939-6h3c, GHSA-q3jh-wrc6-jgq8; fixed in 1.16.1).
+  'undici@>=7.0.0 <7.30.1': ^7.30.1
+  'follow-redirects@<1.16.1': ^1.16.1
+  # Advisories found by `pnpm audit` on the open-source cut, all transitive pins
+  # that no upstream release lifts yet: source-map-js (event-loop DoS), joi
+  # (quadratic email split), seroval (code/script injection), glob (AbortSignal
+  # bypass), minimatch (DoS) and baseline-browser-mapping (process termination).
+  'baseline-browser-mapping@>=2.0.0 <2.11.0': '>=2.11.0'
+  'glob@>=9.0.0 <=14.0.1': '>=14.0.2'
+  'joi@>=17.1.1 <17.13.9': '>=17.13.9'
+  'minimatch@>=7.0.0 <11.0.1': '>=11.0.1'
+  'seroval@>=1.5.5 <1.6.10': '>=1.6.10'
+  'seroval@>=1.6.0 <1.6.11': '>=1.6.11'
+  'source-map-js@>=1.0.0 <1.2.2': '>=1.2.2'

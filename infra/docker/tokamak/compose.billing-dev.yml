@@ -1,0 +1,193 @@
+# Billing DEV override: the whole money path on a laptop, with no Stripe account.
+#
+#   docker compose -f compose.yml -f compose.preview.yml -f compose.billing-dev.yml ...
+#   (or: make -C infra/docker/tokamak up-billing-dev)
+#
+# What it changes, and why each change is confined to this file:
+#
+#   * a `fakestripe` service (scripts/dev/fakestripe) answers the Stripe calls
+#     billing makes, signs webhooks the way Stripe does, and serves a browser
+#     page at /pay/<session> so the web app's checkout redirect has somewhere
+#     to land. It is NOT a Stripe simulator; it implements what this codebase
+#     reads.
+#   * billing gets a TEST-band key and is pointed at the fake through
+#     TOKAMAK_BILLING_STRIPE_BASE_URL — the one variable stripegw refuses on the
+#     live band, so this file cannot be turned on in production by accident.
+#   * a `fakeairwallex` service (scripts/dev/fakeairwallex) does the same for
+#     the SECOND payment provider (multi-provider plan §9 row 5): billing gets a
+#     demo-environment credential pointed at it through
+#     TOKAMAK_BILLING_AIRWALLEX_BASE_URL (refused on the live band too), so the
+#     provider matrix — Stripe AND Airwallex purchases, cards, disputes,
+#     refunds — runs on one stack. The DEFAULT provider stays `stripe`; a
+#     purchase cannot name its provider (MP-5), so the Airwallex half runs
+#     after `make billing-dev-default PROVIDER=airwallex` recreates billing
+#     with the other default (and `PROVIDER=stripe` puts it back).
+#   * core runs at TOKAMAK_BILLING_MODE=AUTHORITY so an ENFORCED wallet is
+#     actually charged and an empty one actually answers 402. AUTHORITY means
+#     billing is CONSULTED for every org: an org whose wallet does not exist yet
+#     gets 503 billing_unavailable on PAID models until someone reads its
+#     balance once (GET /v1/billing/credits provisions lazily) or its org.created
+#     lifecycle fact arrives. Set TOKAMAK_BILLING_MODE_DEV=SHADOW to observe
+#     without charging, or DISABLED to switch the consultation off.
+#     AUTHORITY deactivates, at boot, any active provider-model row with no
+#     catalog pricing (core would otherwise invent a cost); the model then
+#     answers 404 like an unknown one, for every org. SHADOW only logs such
+#     rows and keeps serving them. 422 not_safely_billable is for a model that
+#     loses its price after boot, and only for an ENFORCED org. Core still
+#     REFUSES TO BOOT when no servable row is priced at all ("none of the ...
+#     has catalog pricing"): `make billing-dev-seed-provider` prices every
+#     usagestub model.
+#   * the personal-org provisioning driver is switched on in auth and core, so a
+#     zero-org user gets a personal organization (billing plan A2b/Q5).
+#
+# Secrets come from tokamak-services/.env and are REQUIRED (`:?`), not
+# defaulted: `make -C tokamak-services setup` generates every one of them per
+# checkout. A committed value that authenticates is a credential whatever the
+# comment beside it says — the internal-token default was removed from
+# services-billing.yml for exactly that reason, and this file does not
+# reintroduce one.
+#
+# Ports published here (billing 8093/9094, fakestripe 12111) exist for the
+# payment-flow walk and the e2e suites; the base file keeps billing
+# cluster-private on purpose.
+
+services:
+  fakestripe:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/devtools-fakestripe.Dockerfile
+    restart: unless-stopped
+    command:
+      - -addr
+      - ":12111"
+      - -webhook-url
+      - http://tokamak-gateway:${TOKAMAK_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}/v1/billing/webhooks/stripe
+      - -webhook-secret
+      - ${TOKAMAK_BILLING_STRIPE_WEBHOOK_SECRET:?run `make -C tokamak-services setup` to generate the billing dev secrets}
+      - -public-url
+      - ${FAKESTRIPE_PUBLIC_URL:-http://localhost:12111}
+    ports:
+      # LOOPBACK ONLY. /_control/* has no authentication (it forces sessions to
+      # succeed and mints signed webhooks that credit wallets), so the published
+      # port must not be reachable from the network on a shared or cloud dev box.
+      # Everything that needs it — the browser, the Go e2e, puppeteer — runs on
+      # this host; the services reach it by service name inside the network.
+      - "127.0.0.1:${FAKESTRIPE_PORT:-12111}:12111"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:12111/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    profiles: ["api", "full"]
+
+  fakeairwallex:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/devtools-fakeairwallex.Dockerfile
+    restart: unless-stopped
+    command:
+      - -addr
+      - ":12112"
+      - -client-id
+      - ${TOKAMAK_BILLING_AIRWALLEX_CLIENT_ID:-fakeairwallex_dev_client}
+      - -api-key
+      - ${TOKAMAK_BILLING_AIRWALLEX_API_KEY:-fakeairwallex_dev_only_api_key_0000000000000000}
+      - -webhook-url
+      - http://tokamak-gateway:${TOKAMAK_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}/v1/billing/webhooks/airwallex
+      - -webhook-secret
+      - ${TOKAMAK_BILLING_AIRWALLEX_WEBHOOK_SECRET:?run `make -C tokamak-services setup` to generate the billing dev secrets}
+      - -public-url
+      - ${FAKEAIRWALLEX_PUBLIC_URL:-http://localhost:12112}
+    ports:
+      # LOOPBACK ONLY, for the same reason as fakestripe's port: /_control/* is
+      # unauthenticated and mints signed webhooks that credit wallets.
+      - "127.0.0.1:${FAKEAIRWALLEX_PORT:-12112}:12112"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:12112/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    profiles: ["api", "full"]
+
+  # A deterministic OpenAI-shaped upstream (tests/cmd/usagestub) so PAID
+  # inference can run through the credit gate with no real provider key:
+  # "usagestub-mini" answers with fixed usage, "usagestub-error" always 500s.
+  # Register it as a provider and price its model with
+  # `make billing-dev-seed-provider`; the 402 → top-up → 200 e2e depends on it.
+  usagestub:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/devtools-usagestub.Dockerfile
+    restart: unless-stopped
+    command: ["-addr", ":9876"]
+    ports:
+      - "${USAGESTUB_PORT:-9876}:9876"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9876/v1/models"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    profiles: ["api", "full"]
+
+  # The web app, built for THIS stack: API at the local gateway, the stub
+  # Stripe Elements adapter (talks to fakestripe instead of js.stripe.com),
+  # and fakestripe's loopback origin allow-listed for checkout redirects.
+  # Dev/CI only — a production image never sets TOKAMAK_STRIPE_ADAPTER.
+  web:
+    build:
+      args:
+        # NOT ${API_PUBLIC_URL}: .env ships that pointing at shared remote dev
+        # (api-dev.example.com), and it is baked into the bundle at BUILD time.
+        # Deferring to it here produced a page that renders from localhost and
+        # sends every call to remote dev — no error, just the wrong backend, and
+        # the browser e2e failing with "the Billing rail never appeared" while
+        # the local stack was perfectly healthy. This override exists to run
+        # against THIS stack, so the local gateway is the default and
+        # WEB_API_BASE_URL is the deliberate way to point it elsewhere.
+        TOKAMAK_API_BASE_URL: ${WEB_API_BASE_URL:-http://localhost:${TOKAMAK_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}/}
+        TOKAMAK_STRIPE_ADAPTER: ${TOKAMAK_STRIPE_ADAPTER:-stub}
+        TOKAMAK_FAKESTRIPE_URL: ${FAKESTRIPE_PUBLIC_URL:-http://localhost:12111}
+        TOKAMAK_FAKEAIRWALLEX_URL: ${FAKEAIRWALLEX_PUBLIC_URL:-http://localhost:12112}
+        TOKAMAK_CHECKOUT_ORIGINS: ${TOKAMAK_CHECKOUT_ORIGINS:-stripe=http://localhost:12111,airwallex=http://localhost:12112}
+
+  tokamak-billing:
+    ports:
+      - "${TOKAMAK_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}:${TOKAMAK_BILLING_HTTP_PORT:-${BILLING_HTTP_PORT:-8093}}"
+      - "${TOKAMAK_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}:${TOKAMAK_BILLING_METRICS_PORT:-${BILLING_METRICS_PORT:-9094}}"
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+      TOKAMAK_BILLING_STRIPE_SECRET_KEY: ${TOKAMAK_BILLING_STRIPE_SECRET_KEY:-sk_test_fakestripe_dev_only_key_0000000000000000}
+      TOKAMAK_BILLING_DEPLOYMENT_BAND: test
+      TOKAMAK_BILLING_STRIPE_BASE_URL: ${TOKAMAK_BILLING_STRIPE_BASE_URL:-http://fakestripe:12111}
+      TOKAMAK_BILLING_STRIPE_PUBLISHABLE_KEY: ${TOKAMAK_BILLING_STRIPE_PUBLISHABLE_KEY:-pk_test_fakestripe_dev_only_key_0000000000000000}
+      TOKAMAK_BILLING_STRIPE_WEBHOOK_SECRET: ${TOKAMAK_BILLING_STRIPE_WEBHOOK_SECRET:?run `make -C tokamak-services setup` to generate the billing dev secrets}
+      TOKAMAK_BILLING_DEPOSIT_BINDING_SECRETS: ${TOKAMAK_BILLING_DEPOSIT_BINDING_SECRETS:?run `make -C tokamak-services setup` to generate the billing dev secrets}
+      TOKAMAK_BILLING_DEFAULT_PAYMENT_PROVIDER: ${TOKAMAK_BILLING_DEFAULT_PAYMENT_PROVIDER:-stripe}
+      TOKAMAK_BILLING_AIRWALLEX_CLIENT_ID: ${TOKAMAK_BILLING_AIRWALLEX_CLIENT_ID:-fakeairwallex_dev_client}
+      TOKAMAK_BILLING_AIRWALLEX_API_KEY: ${TOKAMAK_BILLING_AIRWALLEX_API_KEY:-fakeairwallex_dev_only_api_key_0000000000000000}
+      TOKAMAK_BILLING_AIRWALLEX_ENV: demo
+      TOKAMAK_BILLING_AIRWALLEX_BASE_URL: ${TOKAMAK_BILLING_AIRWALLEX_BASE_URL:-http://fakeairwallex:12112}
+      TOKAMAK_BILLING_AIRWALLEX_WEBHOOK_SECRET: ${TOKAMAK_BILLING_AIRWALLEX_WEBHOOK_SECRET:?run `make -C tokamak-services setup` to generate the billing dev secrets}
+      TOKAMAK_BILLING_INTERNAL_TOKENS: ${TOKAMAK_BILLING_INTERNAL_TOKENS:?run `make -C tokamak-services setup` to generate the billing internal token}
+      TOKAMAK_BILLING_CHECKOUT_APP_RETURN_URL: ${TOKAMAK_BILLING_CHECKOUT_APP_RETURN_URL:-http://localhost:${WEB_PORT:-3001}/settings/billing}
+    depends_on:
+      fakestripe:
+        condition: service_healthy
+      fakeairwallex:
+        condition: service_healthy
+
+  tokamak-core:
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+      TOKAMAK_CORE_BILLING_MODE: ${TOKAMAK_CORE_BILLING_MODE:-${TOKAMAK_BILLING_MODE_DEV:-AUTHORITY}}
+      TOKAMAK_CORE_BILLING_URL: ${TOKAMAK_CORE_BILLING_URL:-${TOKAMAK_BILLING_URL:-http://tokamak-billing:8093}}
+      TOKAMAK_CORE_BILLING_SERVICE_TOKEN: ${TOKAMAK_CORE_BILLING_SERVICE_TOKEN:-${TOKAMAK_BILLING_INTERNAL_TOKENS:?run `make -C tokamak-services setup` to generate the billing internal token}}
+      TOKAMAK_CORE_ORG_PROVISIONING_ENABLED: "true"
+    depends_on:
+      tokamak-billing:
+        condition: service_healthy
+
+  tokamak-auth:
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+      TOKAMAK_AUTH_ORG_PROVISIONING_ENABLED: "true"

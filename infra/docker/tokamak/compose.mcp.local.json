@@ -1,0 +1,21 @@
+{
+  "services": {
+    "tokamak-auth": {
+      "environment": {
+        "TOKAMAK_AUTH_MCP_PUBLIC_URL": "http://localhost:8080",
+        "TOKAMAK_AUTH_MCP_APP_URL": "http://localhost:3001",
+        "TOKAMAK_AUTH_MCP_CLIENTS": "[]"
+      }
+    },
+    "tokamak-gateway": {
+      "environment": {
+        "TOKAMAK_GATEWAY_MCP_PUBLIC_URL": "http://localhost:8080"
+      }
+    },
+    "tokamak-core": {
+      "environment": {
+        "TOKAMAK_CORE_MCP_ALLOWED_ORIGINS": "http://localhost:3001"
+      }
+    }
+  }
+}

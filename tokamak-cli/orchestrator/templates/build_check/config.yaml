@@ -1,0 +1,4 @@
+permissions:
+  can_run_commands: true
+
+expects_verdict: true

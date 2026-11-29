@@ -1,0 +1,15 @@
+HTTP 422
+Content-Type: application/json; charset=utf-8
+
+{
+  "billing": {
+    "code": "not_safely_billable",
+    "retryable": false
+  },
+  "error": {
+    "code": "not_safely_billable",
+    "message": "This request cannot be safely priced: model \"acme/unpriced\" has no usable price in the catalog, so the cost of this request cannot be bounded",
+    "type": "invalid_request_error"
+  },
+  "type": "error"
+}

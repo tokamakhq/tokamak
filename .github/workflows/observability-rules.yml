@@ -1,0 +1,35 @@
+name: Observability rules
+
+on:
+  pull_request:
+    paths:
+      - infra/docker/tokamak/observability.yml
+      - infra/docker/tokamak/observability/**
+      - .github/workflows/observability-rules.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/docker/tokamak/observability.yml
+      - infra/docker/tokamak/observability/**
+      - .github/workflows/observability-rules.yml
+
+permissions:
+  contents: read
+
+jobs:
+  prometheus-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Validate alert rules and scenarios
+        run: |
+          docker run --rm --entrypoint /bin/promtool \
+            --mount type=bind,src="$PWD/infra/docker/tokamak/observability",dst=/etc/prometheus,readonly \
+            prom/prometheus:v3.13.2 check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
+            --mount type=bind,src="$PWD/infra/docker/tokamak/observability",dst=/work,readonly \
+            --workdir /work/tests prom/prometheus:v3.13.2 \
+            test rules billing-margin.test.yml

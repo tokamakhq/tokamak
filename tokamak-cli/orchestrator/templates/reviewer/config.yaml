@@ -1,0 +1,12 @@
+permissions:
+  can_run_commands: true
+  can_install_tools: true
+
+tools_to_run:
+  - "ruff check ."
+  - "eslint ."
+  - "pytest"
+  - "npm test"
+  - "go test ./..."
+
+expects_verdict: true

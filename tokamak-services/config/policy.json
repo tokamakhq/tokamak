@@ -1,0 +1,201 @@
+{
+  "dependency_keys": {
+    "gateway": [
+      "ENVIRONMENT",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "OTEL_EXPORTER_OTLP_TIMEOUT"
+    ],
+    "auth": [
+      "ENVIRONMENT",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "OTEL_EXPORTER_OTLP_TIMEOUT"
+    ],
+    "core": [
+      "ENVIRONMENT",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "OTEL_EXPORTER_OTLP_TIMEOUT",
+      "TOKAMAK_DELEGATION_PERMISSIVE_REVOCATION"
+    ],
+    "billing": [
+      "ENVIRONMENT",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "OTEL_EXPORTER_OTLP_TIMEOUT",
+      "TOKAMAK_DELEGATION_PERMISSIVE_REVOCATION"
+    ]
+  },
+  "exclude": [
+    "core/JWT_SIGNING_SECRET",
+    "core/KEYCLOAK_BASE_URL",
+    "core/TOKAMAK_CORE_ACCEPT_LEGACY_AUTH",
+    "core/AUTHZ_DELEGATION_PRIVATE_KEY",
+    "core/AUTHZ_DELEGATION_KEY_ID"
+  ],
+  "overrides": {
+    "auth/TOKAMAK_AUTH_REFRESH_COOKIE_SECURE": {
+      "type": "bool",
+      "default": "true",
+      "lifecycle": "explicit-policy"
+    },
+    "auth/TOKAMAK_AUTH_BROWSER_ORIGINS": {
+      "sensitive": false,
+      "lifecycle": "explicit-policy"
+    },
+    "core/TOKAMAK_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS": {
+      "sensitive": false
+    },
+    "gateway/ENVIRONMENT": {
+      "runtime": "TOKAMAK_ENVIRONMENT",
+      "default": "dev",
+      "diagnostic": "{ENV}_GATEWAY_ENVIRONMENT"
+    },
+    "auth/ENVIRONMENT": {
+      "runtime": "TOKAMAK_ENVIRONMENT",
+      "default": "dev",
+      "diagnostic": "{ENV}_AUTH_ENVIRONMENT"
+    },
+    "core/ENVIRONMENT": {
+      "runtime": "TOKAMAK_ENVIRONMENT",
+      "default": "dev",
+      "diagnostic": "{ENV}_CORE_ENVIRONMENT"
+    },
+    "billing/ENVIRONMENT": {
+      "runtime": "TOKAMAK_ENVIRONMENT",
+      "default": "dev",
+      "diagnostic": "{ENV}_BILLING_ENVIRONMENT"
+    },
+    "core/TOKAMAK_BILLING_MODE": {
+      "lifecycle": "explicit-policy"
+    },
+    "core/TOKAMAK_BILLING_JOBS_ENABLED": {
+      "lifecycle": "explicit-policy"
+    },
+    "core/TOKAMAK_CLAUDE_POOL_ENABLED": {
+      "lifecycle": "explicit-policy"
+    },
+    "core/ADMIN_IMPERSONATION_ENABLED": {
+      "lifecycle": "explicit-policy"
+    },
+    "auth/TOKAMAK_AUTH_DB_DSN": {
+      "required": true
+    },
+    "billing/TOKAMAK_BILLING_DB_DSN": {
+      "required": true
+    },
+    "auth/DB_POSTGRESQL_WRITE_DSN": {
+      "lifecycle": "migration-alias"
+    },
+    "billing/DB_POSTGRESQL_WRITE_DSN": {
+      "lifecycle": "migration-alias"
+    },
+    "billing/TOKAMAK_DELEGATION_PERMISSIVE_REVOCATION": {
+      "type": "bool",
+      "lifecycle": "explicit-policy"
+    },
+    "core/TOKAMAK_CORE_IMPERSONATION_SIGNING_SECRET": {
+      "required_when": [
+        {
+          "key": "ADMIN_IMPERSONATION_ENABLED",
+          "equals": "true"
+        }
+      ]
+    },
+    "core/TOKAMAK_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY": {
+      "required_when": [
+        {
+          "key": "TOKAMAK_CLAUDE_POOL_ENABLED",
+          "equals": "true"
+        }
+      ]
+    },
+    "auth/KEYCLOAK_ISSUER": {
+      "required_when": [
+        {
+          "key": "KEYCLOAK_ENABLED",
+          "equals": "true"
+        }
+      ]
+    },
+    "auth/KEYCLOAK_JWKS_URL": {
+      "required_when": [
+        {
+          "key": "KEYCLOAK_ENABLED",
+          "equals": "true"
+        }
+      ]
+    },
+    "auth/KEYCLOAK_CLIENT_ID": {
+      "required_when": [
+        {
+          "key": "KEYCLOAK_ENABLED",
+          "equals": "true"
+        }
+      ]
+    },
+    "billing/TOKAMAK_BILLING_AIRWALLEX_CLIENT_ID": {
+      "required_when": [
+        {
+          "key": "TOKAMAK_BILLING_DEFAULT_PAYMENT_PROVIDER",
+          "equals": "airwallex"
+        }
+      ]
+    },
+    "billing/TOKAMAK_BILLING_AIRWALLEX_API_KEY": {
+      "required_when": [
+        {
+          "key": "TOKAMAK_BILLING_DEFAULT_PAYMENT_PROVIDER",
+          "equals": "airwallex"
+        }
+      ]
+    },
+    "billing/TOKAMAK_BILLING_STRIPE_SECRET_KEY": {
+      "required_when": [
+        {
+          "key": "TOKAMAK_BILLING_DEFAULT_PAYMENT_PROVIDER",
+          "equals": "stripe"
+        }
+      ]
+    },
+    "core/DB_POSTGRESQL_WRITE_DSN": {
+      "runtime": "TOKAMAK_CORE_DB_DSN",
+      "required": true
+    },
+    "billing/TOKAMAK_BILLING_STRIPE_PUBLISHABLE_KEY": {
+      "sensitive": true,
+      "lifecycle": "externally-managed-public-key"
+    },
+    "core/TOKAMAK_ROUTING_EXPECTED_OUTPUT_TOKENS": {
+      "type": "int",
+      "default": "1000"
+    },
+    "core/TOKAMAK_DELEGATION_PERMISSIVE_REVOCATION": {
+      "type": "bool"
+    }
+  },
+  "forbidden": {
+    "core": [
+      "JWT_SIGNING_SECRET",
+      "KEYCLOAK_BASE_URL",
+      "TOKAMAK_CORE_ACCEPT_LEGACY_AUTH",
+      "AUTHZ_DELEGATION_PRIVATE_KEY",
+      "AUTHZ_DELEGATION_KEY_ID"
+    ],
+    "gateway": [
+      "DB_POSTGRESQL_WRITE_DSN",
+      "TOKAMAK_AUTH_DB_DSN",
+      "TOKAMAK_BILLING_DB_DSN",
+      "JWT_SIGNING_SECRET"
+    ]
+  }
+}

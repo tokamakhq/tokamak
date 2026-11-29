@@ -1,0 +1,19 @@
+# Isolated analytics-verification stack (project: tokamak-an).
+# - Renames the default network: infrastructure.yml pins `tokamak_default`,
+#   and a second compose project joining the live network hijacks the api-db
+#   alias (Docker DNS round-robins between the two Postgres containers).
+# - Remaps db/redis host ports so they don't clash with the live stack, still
+#   loopback-only like the base stack.
+# Gateway/web host ports come from tokamak-services/.env in this worktree
+# (GATEWAY_HTTP_PORT=28080, WEB_PORT=13001).
+networks:
+  default:
+    name: tokamak_analytics_default
+
+services:
+  api-db:
+    ports: !override
+      - "127.0.0.1:25432:5432"
+  redis:
+    ports: !override
+      - "127.0.0.1:26379:6379"

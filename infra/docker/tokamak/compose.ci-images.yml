@@ -1,0 +1,64 @@
+# CI-ONLY override: run the four backend services from the images the
+# tokamak-dev build-* jobs already built, instead of rebuilding them from
+# source in every e2e job.
+#
+#   docker compose -f compose.yml [-f compose.preview.yml -f compose.billing-dev.yml] \
+#     -f compose.ci-images.yml --profile infra --profile api up -d --wait --no-build
+#
+# The build-* jobs build each image once (docker/build-push-action, with a
+# per-image GitHub Actions cache scope), `docker save` it under
+# tokamak-ci/<service>:<sha> and upload it as a one-day artifact. The e2e jobs
+# download those artifacts, `docker load` them (.github/scripts/load-ci-images.sh
+# fails a first attempt if one is missing; a re-run rebuilds an expired one
+# locally under the same tag) and point compose at them here.
+#
+# Why each line is here:
+#
+#   * image: the tag the build-* job loaded. TOKAMAK_CI_IMAGE_TAG is the run's
+#     commit SHA; the `:?` makes a missing value a hard error instead of a
+#     silently different image name.
+#   * pull_policy: never: the image only exists locally. A missing image must
+#     fail, never be pulled from a registry.
+#   * build: !reset null: drops the build definition the base file gives each
+#     service, so NO entry point can build it from source, including the
+#     Makefile recreates the billing e2e suite runs between its phases
+#     (billing-dev-default, billing-dev-reset), which pass no --no-build. With
+#     no build and pull_policy never, a missing image fails `up` ("No such
+#     image"). The e2e jobs' own `up` lines also pass --no-build.
+#   * TOKAMAK_SETTINGS_PROFILE: "": the build-* jobs bake
+#     TOKAMAK_SETTINGS_PROFILE=dev into the image (it is the deployable dev
+#     image). That profile fills every unset key with the dev CLUSTER's values
+#     (Keycloak on, cluster-internal URLs, OTLP to alloy). A compose build sets
+#     no profile, so the empty value here makes these containers configure
+#     exactly as the source-built ones did (configenv.ReadProfile: "" = none).
+#
+# Leaves every other key of the base and override files untouched. Not for
+# laptops: a developer's `make up-*` keeps building from source.
+services:
+  tokamak-gateway:
+    image: tokamak-ci/tokamak-gateway:${TOKAMAK_CI_IMAGE_TAG:?set TOKAMAK_CI_IMAGE_TAG to the tag the build jobs loaded}
+    pull_policy: never
+    build: !reset null
+    environment:
+      TOKAMAK_SETTINGS_PROFILE: ""
+
+  tokamak-core:
+    image: tokamak-ci/tokamak-core:${TOKAMAK_CI_IMAGE_TAG:?set TOKAMAK_CI_IMAGE_TAG to the tag the build jobs loaded}
+    pull_policy: never
+    build: !reset null
+    environment:
+      TOKAMAK_SETTINGS_PROFILE: ""
+
+  tokamak-auth:
+    image: tokamak-ci/tokamak-auth:${TOKAMAK_CI_IMAGE_TAG:?set TOKAMAK_CI_IMAGE_TAG to the tag the build jobs loaded}
+    pull_policy: never
+    build: !reset null
+    environment:
+      TOKAMAK_SETTINGS_PROFILE: ""
+
+  tokamak-billing:
+    image: tokamak-ci/tokamak-billing:${TOKAMAK_CI_IMAGE_TAG:?set TOKAMAK_CI_IMAGE_TAG to the tag the build jobs loaded}
+    pull_policy: never
+    build: !reset null
+    environment:
+      TOKAMAK_SETTINGS_PROFILE: ""

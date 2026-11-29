@@ -1,0 +1,157 @@
+# Tokamak Gateway service.
+#
+# Public-facing API surface. Owns routing, service fan-out, delegation
+# JWKS publication, metrics, tracing, and Pyroscope bootstrap. It no
+# longer imports or builds Core code; domain behavior is reached over
+# service HTTP boundaries.
+
+services:
+  tokamak-gateway:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/services-gateway.Dockerfile
+    restart: unless-stopped
+    environment:
+      TOKAMAK_ENVIRONMENT: ${TOKAMAK_ENVIRONMENT:-dev}
+      TOKAMAK_GATEWAY_MCP_PUBLIC_URL: ${TOKAMAK_GATEWAY_MCP_PUBLIC_URL:-}
+      TOKAMAK_GATEWAY_HTTP_PORT: ${TOKAMAK_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}
+      TOKAMAK_GATEWAY_METRICS_PORT: ${TOKAMAK_GATEWAY_METRICS_PORT:-${GATEWAY_METRICS_PORT:-9092}}
+
+      TOKAMAK_GATEWAY_OTEL_ENABLED: ${TOKAMAK_GATEWAY_OTEL_ENABLED:-${OTEL_ENABLED:-false}}
+      TOKAMAK_GATEWAY_OTEL_SERVICE_NAME: tokamak-gateway
+      TOKAMAK_GATEWAY_OTEL_EXPORTER_OTLP_ENDPOINT: ${TOKAMAK_GATEWAY_OTEL_EXPORTER_OTLP_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}}
+      TOKAMAK_GATEWAY_PYROSCOPE_ENABLED: ${TOKAMAK_GATEWAY_PYROSCOPE_ENABLED:-${PYROSCOPE_ENABLED:-false}}
+      TOKAMAK_GATEWAY_PYROSCOPE_DEBUG: ${TOKAMAK_GATEWAY_PYROSCOPE_DEBUG:-${PYROSCOPE_DEBUG:-false}}
+      TOKAMAK_GATEWAY_PYROSCOPE_SERVER_ADDRESS: ${TOKAMAK_GATEWAY_PYROSCOPE_SERVER_ADDRESS:-${PYROSCOPE_SERVER_ADDRESS:-http://pyroscope:4040}}
+      TOKAMAK_GATEWAY_PYROSCOPE_BASIC_AUTH_USER: ${TOKAMAK_GATEWAY_PYROSCOPE_BASIC_AUTH_USER:-${PYROSCOPE_BASIC_AUTH_USER:-}}
+      TOKAMAK_GATEWAY_PYROSCOPE_BASIC_AUTH_PASSWORD: ${TOKAMAK_GATEWAY_PYROSCOPE_BASIC_AUTH_PASSWORD:-${PYROSCOPE_BASIC_AUTH_PASSWORD:-}}
+      TOKAMAK_GATEWAY_PYROSCOPE_TENANT_ID: ${TOKAMAK_GATEWAY_PYROSCOPE_TENANT_ID:-${PYROSCOPE_TENANT_ID:-}}
+      TOKAMAK_GATEWAY_PYROSCOPE_ENVIRONMENT: ${TOKAMAK_GATEWAY_PYROSCOPE_ENVIRONMENT:-${PYROSCOPE_ENVIRONMENT:-development}}
+      TOKAMAK_GATEWAY_PYROSCOPE_PROFILE_TYPES: ${TOKAMAK_GATEWAY_PYROSCOPE_PROFILE_TYPES:-${PYROSCOPE_PROFILE_TYPES:-}}
+      TOKAMAK_GATEWAY_GIT_SHA: ${TOKAMAK_GATEWAY_GIT_SHA:-${GIT_SHA:-dev}}
+
+      TOKAMAK_GATEWAY_CORE_URL: ${TOKAMAK_GATEWAY_CORE_URL:-${TOKAMAK_CORE_URL:-http://tokamak-core:8090}}
+      TOKAMAK_GATEWAY_RESPONSE_HEADER_TIMEOUT: ${TOKAMAK_GATEWAY_RESPONSE_HEADER_TIMEOUT:-${GATEWAY_RESPONSE_HEADER_TIMEOUT:-5m}}
+      TOKAMAK_GATEWAY_AUTH_URL: ${TOKAMAK_GATEWAY_AUTH_URL:-${TOKAMAK_AUTH_URL:-http://tokamak-auth:8092}}
+      TOKAMAK_GATEWAY_BILLING_URL: ${TOKAMAK_GATEWAY_BILLING_URL:-${TOKAMAK_BILLING_URL:-http://tokamak-billing:8093}}
+      TOKAMAK_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY: ${TOKAMAK_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY:-${AUTHZ_DELEGATION_PRIVATE_KEY:-}}
+      TOKAMAK_GATEWAY_AUTHZ_DELEGATION_KEY_ID: ${TOKAMAK_GATEWAY_AUTHZ_DELEGATION_KEY_ID:-${AUTHZ_DELEGATION_KEY_ID:-}}
+      # Unset signing key generates a per-process ephemeral one, which is
+      # single-replica ONLY: verifiers resolve a kid through the published
+      # JWKS, so two replicas with two ephemeral kids make verification
+      # depend on which one answered the fetch. Set REQUIRE_PERSISTENT_KEY
+      # in any multi-replica deployment and the gateway refuses to boot
+      # without a real key.
+      TOKAMAK_GATEWAY_REQUIRE_PERSISTENT_KEY: ${TOKAMAK_GATEWAY_REQUIRE_PERSISTENT_KEY:-false}
+      # Rotation: publish the incoming kid alongside the primary, wait for
+      # every verifier's JWKS cache to refresh, then promote. Signing always
+      # uses the primary.
+      TOKAMAK_GATEWAY_AUTHZ_DELEGATION_NEXT_PRIVATE_KEY: ${TOKAMAK_GATEWAY_AUTHZ_DELEGATION_NEXT_PRIVATE_KEY:-}
+      TOKAMAK_GATEWAY_AUTHZ_DELEGATION_NEXT_KEY_ID: ${TOKAMAK_GATEWAY_AUTHZ_DELEGATION_NEXT_KEY_ID:-}
+
+      # ── Listener ───────────────────────────────────────────────────────
+      # Read/write/idle deadlines and the header ceiling are constants, not
+      # settings: a non-zero write deadline silently truncates SSE streams,
+      # and the rest are implementation details with no deployment decision
+      # behind them. Slow bodies are bounded by size (MAX_BODY_*) instead.
+      TOKAMAK_GATEWAY_READ_HEADER_TIMEOUT: ${TOKAMAK_GATEWAY_READ_HEADER_TIMEOUT:-10s}
+      TOKAMAK_GATEWAY_SHUTDOWN_GRACE: ${TOKAMAK_GATEWAY_SHUTDOWN_GRACE:-300s}
+
+      # ── Auth hop ───────────────────────────────────────────────────────
+      TOKAMAK_GATEWAY_AUTH_TIMEOUT: ${TOKAMAK_GATEWAY_AUTH_TIMEOUT:-3s}
+
+      # ── Body limits ────────────────────────────────────────────────────
+      TOKAMAK_GATEWAY_MAX_BODY_DEFAULT: ${TOKAMAK_GATEWAY_MAX_BODY_DEFAULT:-10MiB}
+      TOKAMAK_GATEWAY_MAX_BODY_INFERENCE: ${TOKAMAK_GATEWAY_MAX_BODY_INFERENCE:-32MiB}
+      TOKAMAK_GATEWAY_MAX_BODY_UPLOAD: ${TOKAMAK_GATEWAY_MAX_BODY_UPLOAD:-256MiB}
+      TOKAMAK_GATEWAY_MAX_BODY_INGEST: ${TOKAMAK_GATEWAY_MAX_BODY_INGEST:-4MiB}
+
+      # ── Readiness ──────────────────────────────────────────────────────
+      # Billing is excluded on purpose: its outage must degrade one route
+      # family, not remove the gateway from the load balancer.
+      TOKAMAK_GATEWAY_READYZ_PEERS: ${TOKAMAK_GATEWAY_READYZ_PEERS:-core,auth}
+
+      # ── Rate limiting ──────────────────────────────────────────────────
+      # off | observe | enforce. Run "observe" in production first and size
+      # the limits from tokamak_gateway_ratelimit_events_total before
+      # switching to "enforce".
+      TOKAMAK_GATEWAY_RATELIMIT_MODE: ${TOKAMAK_GATEWAY_RATELIMIT_MODE:-off}
+      TOKAMAK_GATEWAY_RATELIMIT_FAIL_MODE: ${TOKAMAK_GATEWAY_RATELIMIT_FAIL_MODE:-open}
+      TOKAMAK_GATEWAY_RL_ANON_IP_RPM: ${TOKAMAK_GATEWAY_RL_ANON_IP_RPM:-60}
+      TOKAMAK_GATEWAY_RL_KEY_INFERENCE_RPM: ${TOKAMAK_GATEWAY_RL_KEY_INFERENCE_RPM:-600}
+      TOKAMAK_GATEWAY_RL_KEY_INFERENCE_BURST: ${TOKAMAK_GATEWAY_RL_KEY_INFERENCE_BURST:-60}
+      TOKAMAK_GATEWAY_RL_KEY_MANAGEMENT_RPM: ${TOKAMAK_GATEWAY_RL_KEY_MANAGEMENT_RPM:-120}
+      TOKAMAK_GATEWAY_RL_SESSION_RPM: ${TOKAMAK_GATEWAY_RL_SESSION_RPM:-600}
+      TOKAMAK_GATEWAY_RL_ORG_RPM: ${TOKAMAK_GATEWAY_RL_ORG_RPM:-3000}
+      TOKAMAK_GATEWAY_RL_BILLING_MUTATION_RPM: ${TOKAMAK_GATEWAY_RL_BILLING_MUTATION_RPM:-20}
+      TOKAMAK_GATEWAY_RL_INGEST_KEY_RPM: ${TOKAMAK_GATEWAY_RL_INGEST_KEY_RPM:-1200}
+      TOKAMAK_GATEWAY_RL_AUTHFAIL_IP_RPM: ${TOKAMAK_GATEWAY_RL_AUTHFAIL_IP_RPM:-20}
+      # Per-key budget for inference 404s: observe counts would_block, never refuses.
+      TOKAMAK_GATEWAY_NOTFOUND_LIMIT_MODE: ${TOKAMAK_GATEWAY_NOTFOUND_LIMIT_MODE:-observe}
+      TOKAMAK_GATEWAY_RL_KEY_NOTFOUND_RPM: ${TOKAMAK_GATEWAY_RL_KEY_NOTFOUND_RPM:-120}
+      TOKAMAK_GATEWAY_MAX_INFLIGHT: ${TOKAMAK_GATEWAY_MAX_INFLIGHT:-2000}
+      TOKAMAK_GATEWAY_MAX_INFLIGHT_INFERENCE: ${TOKAMAK_GATEWAY_MAX_INFLIGHT_INFERENCE:-500}
+
+      # ── Resilience ─────────────────────────────────────────────────────
+      TOKAMAK_GATEWAY_TIMEOUT_CONTROL: ${TOKAMAK_GATEWAY_TIMEOUT_CONTROL:-30s}
+      # Falls through to the legacy RESPONSE_HEADER_TIMEOUT before the
+      # literal. Injecting a bare 5m here would defeat LoadConfig's
+      # fallback: the variable would always be SET, so an operator who
+      # had tuned RESPONSE_HEADER_TIMEOUT to 10m would silently get 5m
+      # and frozen inference endpoints would start timing out.
+      TOKAMAK_GATEWAY_TIMEOUT_INFERENCE: ${TOKAMAK_GATEWAY_TIMEOUT_INFERENCE:-${TOKAMAK_GATEWAY_RESPONSE_HEADER_TIMEOUT:-${GATEWAY_RESPONSE_HEADER_TIMEOUT:-5m}}}
+      TOKAMAK_GATEWAY_RETRY_MAX: ${TOKAMAK_GATEWAY_RETRY_MAX:-2}
+      TOKAMAK_GATEWAY_BREAKER_ENABLED: ${TOKAMAK_GATEWAY_BREAKER_ENABLED:-true}
+      TOKAMAK_GATEWAY_BREAKER_ERROR_RATIO: ${TOKAMAK_GATEWAY_BREAKER_ERROR_RATIO:-0.5}
+
+      # ── Edge security ──────────────────────────────────────────────────
+      # Without TRUSTED_PROXIES the gateway ignores X-Forwarded-For entirely
+      # and keys on the peer address — the correct fail-closed default.
+      TOKAMAK_GATEWAY_TRUSTED_PROXIES: ${TOKAMAK_GATEWAY_TRUSTED_PROXIES:-}
+      # The allowlist must reach the container, or strict mode denies every
+      # real browser origin: LoadConfig sees nothing and falls back to the
+      # localhost dev defaults.
+      TOKAMAK_GATEWAY_CORS_ALLOWED_ORIGINS: ${TOKAMAK_GATEWAY_CORS_ALLOWED_ORIGINS:-${CORS_ALLOWED_ORIGINS:-}}
+      TOKAMAK_GATEWAY_CORS_STRICT: ${TOKAMAK_GATEWAY_CORS_STRICT:-false}
+      TOKAMAK_GATEWAY_SECURITY_HEADERS: ${TOKAMAK_GATEWAY_SECURITY_HEADERS:-true}
+      TOKAMAK_GATEWAY_HSTS_MAX_AGE: ${TOKAMAK_GATEWAY_HSTS_MAX_AGE:-0}
+      TOKAMAK_GATEWAY_IP_ALLOW: ${TOKAMAK_GATEWAY_IP_ALLOW:-}
+      TOKAMAK_GATEWAY_IP_DENY: ${TOKAMAK_GATEWAY_IP_DENY:-}
+
+      # ── Policy ─────────────────────────────────────────────────────────
+      # authenticated (fail-open, historical) | warn | deny. Flip to deny
+      # only once CI proves core's route manifest is a subset of the
+      # gateway policy table.
+      TOKAMAK_GATEWAY_POLICY_UNMATCHED: ${TOKAMAK_GATEWAY_POLICY_UNMATCHED:-authenticated}
+
+    # Docker's default stop grace is 10s. The gateway asks for a 5s drain
+    # plus a 300s shutdown window so an in-flight generation can finish, so
+    # without this the container is SIGKILLed ~295s early and the graceful
+    # drain does nothing at all on every `compose stop` and redeploy — the
+    # feature would be present in the binary and absent in the deployment.
+    #
+    # INVARIANT: keep this above SHUTDOWN_DRAIN_DELAY + SHUTDOWN_GRACE. It is
+    # a separate knob because Compose cannot add the two, and it has to move
+    # whenever they do: pinned at 320s, raising SHUTDOWN_GRACE past ~315s
+    # silently did nothing — Docker still killed the container first, so the
+    # longer window an operator configured for long generations truncated
+    # exactly the requests it was meant to protect.
+    #
+    # This name never enters the container's environment (it is a Compose
+    # field, not a runtime setting), which is why it carries no TOKAMAK_
+    # scope and appears in no configuration catalog.
+    stop_grace_period: ${GATEWAY_STOP_GRACE_PERIOD:-320s}
+    ports:
+      - "${TOKAMAK_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}:${TOKAMAK_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}"
+      - "${TOKAMAK_GATEWAY_METRICS_PORT:-${GATEWAY_METRICS_PORT:-9092}}:${TOKAMAK_GATEWAY_METRICS_PORT:-${GATEWAY_METRICS_PORT:-9092}}"
+    depends_on:
+      tokamak-core:
+        condition: service_healthy
+      tokamak-auth:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:${TOKAMAK_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    profiles: ["api", "full"]

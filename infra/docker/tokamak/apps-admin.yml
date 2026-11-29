@@ -1,0 +1,37 @@
+services:
+  admin:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/apps-admin.Dockerfile
+      args:
+        # Relative by design. nginx proxies /v1/ and /auth/ to the gateway from
+        # this same origin, which is what lets the console's CSP keep
+        # connect-src 'self' and lets the gateway skip a CORS allowance for
+        # admin.tokamak.sh. An absolute cross-origin URL here is blocked by the
+        # console's own CSP — verified in a browser.
+        TOKAMAK_API_BASE_URL: ${ADMIN_API_PUBLIC_URL:-/}
+    restart: unless-stopped
+    environment:
+      NGINX_PORT: 3003
+      # Same-origin API proxy target. The Dockerfile already defaults to this;
+      # named here so the knob is visible next to the build arg above.
+      TOKAMAK_BACKEND: ${ADMIN_BACKEND_URL:-http://tokamak-gateway:8080}
+    # nginx resolves the proxy target once, at startup. Without this ordering the
+    # console races the gateway on a cold `up` and exits with "host not found in
+    # upstream" (seen as an unhealthy admin container). `required: false` keeps
+    # the console startable alone, when the gateway's profile is not active.
+    depends_on:
+      tokamak-gateway:
+        condition: service_started
+        required: false
+    ports:
+      - "${ADMIN_PORT:-3003}:3003"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    # Its own profile: the console is not part of a normal `web` bring-up.
+    # An operator asks for it explicitly.
+    profiles: ["admin", "full"]

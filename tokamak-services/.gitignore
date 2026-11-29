@@ -1,0 +1,345 @@
+# AI Assistants
+.github/copilot-instructions.md
+.claude/*
+!.claude/skills/
+!.claude/skills/**
+.cursor/
+.aider*
+.codex/
+.codeium/
+.continue/
+.tabnine/
+.windsurf/
+.bolt/
+.v0/
+# Logs
+*.log
+local/logs/
+local/config/
+local/db/
+local/media/
+local/manifest/
+local/pids/
+local/*.exe
+
+# Temporary files
+*.tmp
+error-context.md
+test-results/
+*~
+tmp_*
+
+# Playwright MCP browser session artifacts (screenshots, snapshots, console logs
+# captured during local dev validation — never intended for version control).
+.playwright-mcp/
+/package-lock.json
+!apps/docs/package-lock.json
+
+*.bak
+# Environment files (containing secrets, API keys, credentials)
+.env
+.env.*
+*.env
+!*.env.example
+!*.env.*.example
+!.env.*.example
+!config/*.env.example
+
+# Production and secrets (never commit these!)
+config/production.env
+config/secrets.env
+config/*.local.env
+
+# Claude Code local files
+/.claude/settings.local.json
+/todos
+
+/tests/requests
+/test-results
+
+# Local configuration that shouldn't be shared
+*.local
+
+### pnpm ###
+# pnpm store and cache
+.pnpm-store/
+.pnpm-debug.log*
+
+### Vscode ###
+# Visual Studio Code editor settings and workspace files
+
+# Visual Studio Code
+.vscode
+
+!.vscode/extensions.json
+!.vscode/*.code-snippets
+.history/
+*.vsix
+.ionide
+
+.vs/
+*.code-workspace
+.vscode-test
+.vscodeignore
+.vscode/chrome
+
+.vscode-server/
+.vscode/sftp.json
+.vscode/tags
+.devcontainer/
+
+### Pycharm ###
+# pycharm editor specific files
+
+# PyCharm
+.idea/
+*.iws
+*.iml
+*.ipr
+
+.idea_modules/
+out/
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/dictionaries
+
+.idea/misc.xml
+.idea/modules.xml
+.idea/vcs.xml
+.idea/jsLibraryMappings.xml
+.idea/datasources.xml
+
+.idea/dataSources.ids
+.idea/sqlDataSources.xml
+.idea/dynamic.xml
+.idea/uiDesigner.xml
+.idea/inspectionProfiles/
+
+### Goland ###
+# goland editor specific files
+
+# GoLand
+.idea/
+*.iws
+*.iml
+*.ipr
+
+.idea_modules/
+out/
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/dictionaries
+
+.idea/goland.xml
+.idea/golangProjectSettings.xml
+.idea/goLibraries.xml
+go.work
+
+
+.idea/goprojector.xml
+.idea/go.imports.xml
+.idea/go.vendoring.xml
+
+### Python ###
+# Python compiled files, virtual environments, and cache
+
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+pypackages/
+build/
+develop-eggs/
+dist/
+downloads/
+
+eggs/
+.eggs/
+lib64/
+parts/
+
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+
+.installed.cfg
+*.egg
+MANIFEST
+.venv
+env/
+
+venv/
+ENV/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# PyInstaller
+*.manifest
+*.spec
+# Installer logs
+pip-log.txt
+
+pip-delete-this-directory.txt
+# Unit test / coverage reports
+.tox/
+.nox/
+.coverage.*
+
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+
+cover/
+# Translations
+*.mo
+*.pot
+# Django
+
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+# Flask
+instance/
+
+.webassets-cache
+# Scrapy
+.scrapy
+# Sphinx
+docs/_build/
+
+# PyBuilder
+.pybuilder/
+target/
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# IPython
+profile_default/
+ipython_config.py
+# pyenv
+#.python-version
+
+# pipenv
+#Pipfile.lock
+# poetry
+#poetry.lock
+# pdm
+
+.pdm.toml
+__pypackages__/
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# SageMath
+*.sage.py
+# Spyder
+.spyderproject
+.spyproject
+
+# Rope
+.ropeproject
+# mkdocs
+/site
+# mypy
+
+.mypy_cache/
+.dmypy.json
+dmypy.json
+# Pyre
+.pyre/
+
+# pytype
+.pytype/
+# Cython
+cython_debug/
+# Poetry
+
+poetry.toml
+# ruff
+.ruff_cache/
+# LSP
+pyrightconfig.json
+
+*.sage.py
+.pdm.toml
+profile_default/
+.nox/
+.spyproject
+
+site/
+
+### Go ###
+# go specific files
+
+*.exe
+*.test
+vendor/
+*.out
+go.work
+.gocache/
+.gomodcache/
+
+### Typescript ###
+# typescript specific files
+
+*.tsbuildinfo
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+*.log
+.env.local
+.env.*.local
+
+.DS_Store
+cmd/server/__debug_bin*
+# VS Code Go debugger (Delve) temp binaries, e.g.
+# services/gateway/cmd/gateway/__debug_bin1234567890
+**/__debug_bin*
+
+# Service binaries
+services/server
+services/bin/
+services/*/bin/
+
+# Service binaries built in place, i.e. `go build ./...` (or `swag init`, which
+# compiles first) run inside a service module with no -o. These land next to
+# go.mod and are easy to commit by accident — one was, at 87 MiB.
+services/core/core
+services/gateway/gateway
+services/auth/auth
+# One-off cmd tools built in place (`go build` inside the cmd directory); the
+# backfill binary was committed by accident at 16 MiB.
+services/core/cmd/backfill_model_offerings/backfill_model_offerings
+
+# Downloaded models (large files - root directory only)
+/models/
+
+# API Keys and credentials (catch-all)
+**/credentials.json
+**/service-account.json
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/secrets/
+**/.secrets/
+
+# Docker and Kubernetes secrets
+docker-compose.override.yml
+docker-compose.*.local.yml
+
+.claude/settings.local.json
+nul
+
+# tokamak ephemeral worktrees
+.tokamak/worktrees/

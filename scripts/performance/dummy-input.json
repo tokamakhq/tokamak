@@ -1,0 +1,54 @@
+{
+  "execution": {
+    "mode": "local_stub",
+    "upstream": "usagestub",
+    "endpoints": [{"role": "stub", "url": "http://127.0.0.1:9876/v1"}]
+  },
+  "workload": {
+    "fixtures": {
+      "profile": "dummy-demonstration-only",
+      "kind": "synthetic",
+      "content_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "seed": 7
+    },
+    "counts": {"token_usage": 0, "client_sessions": 0, "client_events": 0},
+    "window": {"start_utc": "2026-10-01T00:00:00Z", "end_utc": "2026-10-02T00:00:00Z", "timezone": "UTC"},
+    "scope": {"profile": "dummy-stub", "kind": "stub", "organizations": 0, "members": 0},
+    "planner": {"mode": "not_applicable", "statistics_profile": "none", "settings": {"applicable": false}},
+    "cache": {"mode": "not_applicable", "reset_profile": "none"},
+    "features": {"billing_mode": "DISABLED", "capture": false, "guardrails": false, "summaries": false, "auto_router": false},
+    "resources": {
+      "profile": "dummy-fixed",
+      "runner_cpu": 2,
+      "runner_memory_mb": 512,
+      "service_cpu": 2,
+      "service_memory_mb": 512,
+      "service_replicas": 1,
+      "database_cpu": 1,
+      "database_memory_mb": 256
+    },
+    "runtime": {
+      "os": "linux", "arch": "amd64", "go": "1.24.7", "python": "3.11",
+      "postgres": "not_applicable", "gomaxprocs": 2, "build_profile": "dummy", "image_digest": null
+    },
+    "sample": {"per_run": 3, "independent_runs": 1, "warmups_per_run": 1, "concurrency": 1, "order": "fixed"},
+    "cohorts": [{
+      "id": "dummy-chat",
+      "kind": "chat",
+      "stream": true,
+      "case": "success",
+      "timing": "handler_complete",
+      "expected_outcome": "ok",
+      "request_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "configuration_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    }]
+  },
+  "measurements": [{
+    "cohort": "dummy-chat", "metric": "latency", "unit": "ms",
+    "runs": [{
+      "run_id": "dummy-run-1", "independence_id": "dummy-process-1", "warmups": 1,
+      "samples_ms": [50, 51, 52],
+      "outcomes": {"ok": 3, "error": 0, "cancelled": 0, "unobserved": 0}
+    }]
+  }]
+}

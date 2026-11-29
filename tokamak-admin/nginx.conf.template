@@ -1,0 +1,122 @@
+worker_processes auto;
+error_log /var/log/nginx/error.log warn;
+pid /var/run/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    # Keep access logs operationally useful without query strings or referrers.
+    # Proxy locations still forward the original request and headers upstream.
+    log_format main '$remote_addr - $remote_user [$time_local] '
+                    '"$request_method $uri $server_protocol" '
+                    '$status $body_bytes_sent "-" '
+                    '"$http_user_agent" "$http_x_forwarded_for"';
+
+    access_log /var/log/nginx/access.log main;
+
+    sendfile on;
+    tcp_nopush on;
+    tcp_nodelay on;
+    keepalive_timeout 65;
+    types_hash_max_size 2048;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css text/javascript application/javascript application/json;
+
+    # Never advertise the version.
+    server_tokens off;
+
+    server {
+        listen 3003;
+        server_name localhost;
+        absolute_redirect off;
+
+        root /usr/share/nginx/html;
+        index index.html;
+
+        include /etc/nginx/security-headers.conf;
+
+        # Upstream is substituted at container start by nginx:alpine's
+        # docker-entrypoint envsubst pass (NGINX_ENVSUBST_FILTER=^TOKAMAK_ keeps
+        # it to this one name, so nginx's own $host/$scheme/... are untouched).
+        # Compose keeps the Dockerfile default (http://tokamak-gateway:8080);
+        # Kubernetes injects the gateway's in-cluster Service. A literal name in
+        # proxy_pass — not a variable — so nginx resolves it once at startup via
+        # /etc/resolv.conf and needs no `resolver` directive: the Docker embedded
+        # resolver 127.0.0.11 that used to sit here does not exist in a pod.
+
+        # Same-origin API proxy. Keeping the API same-origin is what lets
+        # connect-src stay 'self' and avoids a CORS allowance for this origin.
+        location /v1/ {
+            proxy_pass ${TOKAMAK_BACKEND};
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_buffering off;
+            proxy_read_timeout 300s;
+        }
+
+        # The OAuth callback is the SPA's, not the backend's. Keycloak
+        # redirects the browser here with ?code=..., and the console exchanges
+        # that code through the same-origin /v1/auth/oidc/token proxy.
+        #
+        # Without this exact-match exception the request falls into
+        # `location /auth/` below, gets proxied to the gateway, and the browser
+        # is handed {"error":"auth route not found"} — so the console can never
+        # complete a login, which is exactly what happened on first deploy. A
+        # regex match (with or without a trailing slash) wins over the plain
+        # `/auth/` prefix regardless of order; it is placed here so the two are
+        # read together.
+        #
+        # security-headers.conf must be included because the Cache-Control
+        # add_header below would otherwise drop every inherited security
+        # header, per the note in that file.
+        location ~ ^/auth/callback/?$ {
+            include /etc/nginx/security-headers.conf;
+            try_files /index.html =404;
+            # index.html must never be cached, and this one carries an
+            # authorization code in its query string.
+            add_header Cache-Control "no-store" always;
+        }
+
+        location /auth/ {
+            proxy_pass ${TOKAMAK_BACKEND};
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_buffering off;
+        }
+
+        location = /health {
+            include /etc/nginx/security-headers.conf;
+            access_log off;
+            return 200 "ok\n";
+            add_header Content-Type text/plain;
+        }
+
+        # Hashed assets are immutable; index.html never is, or an operator
+        # keeps a stale console after a deploy.
+        location /assets/ {
+            include /etc/nginx/security-headers.conf;
+            expires 1y;
+            add_header Cache-Control "public, immutable";
+        }
+
+        location / {
+            include /etc/nginx/security-headers.conf;
+            try_files $uri $uri/ /index.html;
+            # index.html must never be cached, or an operator keeps a stale
+            # console after a deploy.
+            add_header Cache-Control "no-store" always;
+        }
+    }
+}

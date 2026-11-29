@@ -1,0 +1,14 @@
+HTTP 503
+Content-Type: application/json; charset=utf-8
+Retry-After: 2
+
+{
+  "error": {
+    "code": "traffic_capacity_unavailable",
+    "message": "Tokamak could not check traffic capacity for this request. Retry after 2 seconds.",
+    "param": null,
+    "type": "server_error"
+  },
+  "retry_after_seconds": 2,
+  "retryable": true
+}

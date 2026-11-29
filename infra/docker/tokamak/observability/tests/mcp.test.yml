@@ -1,0 +1,57 @@
+rule_files:
+- ../rules/mcp.yml
+evaluation_interval: 1m
+tests:
+- name: gateway failures
+  interval: 1m
+  input_series:
+  - series: tokamak_mcp_http_requests_total{component="gateway",status="200",cluster="test",namespace="test"}
+    values: 0+54x10
+  - series: tokamak_mcp_http_requests_total{component="gateway",status="503",cluster="test",namespace="test"}
+    values: 0+6x10
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: TokamakMCPGatewayErrors
+    exp_alerts:
+    - exp_labels:
+        cluster: test
+        namespace: test
+        severity: warning
+      exp_annotations:
+        summary: MCP gateway errors exceed 5 percent
+        description: At least 20 MCP HTTP requests occurred in five minutes. Inspect
+          mcp_http_access logs and the Tokamak MCP Access dashboard. Authorization
+          refusals are excluded from this service-error alert.
+- name: tool failures in HTTP 200
+  interval: 1m
+  input_series:
+  - series: tokamak_mcp_protocol_calls_total{method="tools/call",outcome="success",cluster="test",namespace="test"}
+    values: 0+54x10
+  - series: tokamak_mcp_protocol_calls_total{method="tools/call",outcome="error",cluster="test",namespace="test"}
+    values: 0+6x10
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: TokamakMCPToolFailures
+    exp_alerts:
+    - exp_labels:
+        cluster: test
+        namespace: test
+        severity: warning
+      exp_annotations:
+        summary: MCP tool failures exceed 5 percent
+        description: Inspect mcp_protocol_access logs. This includes failures returned
+          inside HTTP 200 responses; permission and input refusals are excluded.
+- name: access refusals do not page as service failures
+  interval: 1m
+  input_series:
+  - series: tokamak_mcp_http_requests_total{component="gateway",status="403"}
+    values: 0+60x10
+  - series: tokamak_mcp_protocol_calls_total{method="tools/call",outcome="denied"}
+    values: 0+60x10
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: TokamakMCPGatewayErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: TokamakMCPToolFailures
+    exp_alerts: []

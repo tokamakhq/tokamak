@@ -1,0 +1,27 @@
+services:
+  web:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/apps-web.Dockerfile
+      args:
+        TOKAMAK_API_BASE_URL: ${API_PUBLIC_URL:-http://localhost:8080/}
+        # Card-entry adapter (decision D2). Unset means the real Stripe.js
+        # adapter; compose.billing-dev.yml overrides these three to point the
+        # stub at fakestripe. A production image never sets the first one.
+        TOKAMAK_STRIPE_ADAPTER: ${TOKAMAK_STRIPE_ADAPTER:-}
+        TOKAMAK_FAKESTRIPE_URL: ${TOKAMAK_FAKESTRIPE_URL:-}
+        TOKAMAK_CHECKOUT_ORIGINS: ${TOKAMAK_CHECKOUT_ORIGINS:-}
+    restart: unless-stopped
+    environment:
+      # These are runtime configs (not used by the built static files)
+      # The actual values are baked into the JS bundle at build time
+      NGINX_PORT: 3001
+    ports:
+      - "${WEB_PORT:-3001}:3001"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    profiles: ["web", "full"]

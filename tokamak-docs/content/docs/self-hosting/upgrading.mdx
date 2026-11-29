@@ -1,0 +1,50 @@
+---
+title: Upgrading
+description: Review migrations and deploy compatible gateway, core, auth, billing and customer app versions.
+---
+
+Choose a reviewed revision of the repository and build your images from it. These docs do not designate an example tag as a published release.
+
+## Before upgrading
+
+1. Review the target's migrations, configuration changes and deployment notes.
+2. Back up the database and rehearse restoration. Preserve operator-managed secrets and configuration outside source control.
+3. Rehearse migrations on representative data, including large usage tables and billing state.
+4. Schedule the service window and deploy compatible gateway, core, auth, billing and frontend versions.
+
+## Build and verify
+
+For an existing local Compose checkout already updated to the intended revision:
+
+```bash
+make tokamak-reload
+make tokamak-health
+```
+
+The reload target rebuilds images and recreates containers. Production environments should use their reviewed image/deployment pipeline rather than treating an unreviewed pull from main as a release process.
+
+The customer budget/invitation/key changes require the corresponding auth/core/gateway versions. Purchase review requires the billing quote endpoint and customer app together. Keep per-organization billing activation under the operator's explicit rollout procedure.
+
+## Database migrations
+
+Core auto-migrates when `AUTO_MIGRATE=true`. Auth and billing migrate their own schemas on boot independently of that setting. Files live under `tokamak-services/services/{core,auth,billing}/migrations/`.
+
+Each service ships a single baseline migration, `000001_baseline`, that a fresh install applies; later schema changes are added as numbered migrations after it. Migrations attach their `tokamak.*` function settings best-effort: a migration role without `SET ON PARAMETER` (typical on managed PostgreSQL) completes with a warning instead of failing.
+
+Budget alerts are recorded without any configuration. To email them, set `TOKAMAK_NOTIFICATION_SMTP_HOST`, `_PORT`, `_FROM` and, for an authenticated relay, `_USERNAME` and `_PASSWORD` (which require TLS), plus `TOKAMAK_NOTIFICATION_APP_URL` for links. Deploy the gateway with core so browsers can read the `X-Tokamak-Budget-*` headers.
+
+Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
+
+## Troubleshooting upgrades
+
+| Problem | Investigation |
+|---|---|
+| Migration refuses startup | Read the named migration and refusal; check lock contention, size gates and version/dirty state. |
+| Internal authorization errors | Check compatible service versions, delegation configuration and service credentials. |
+| Email controls show unavailable | Check auth SMTP configuration and customer-app origin. |
+| Budget alerts show "skipped" | Core has no `TOKAMAK_NOTIFICATION_SMTP_HOST`; alerts are recorded but not emailed. |
+| Budget alerts show "failed" | Read the delivery's error on the budget page; the row retries with backoff up to six attempts. |
+| Billing controls show unavailable | Check the billing service, payment configuration and payer activation; do not infer a zero balance. |
+| UI is stale | Verify the deployed frontend revision and reload; confirm its API origin. |
+
+Use `make tokamak-logs` and [Troubleshooting](/self-hosting/troubleshooting).

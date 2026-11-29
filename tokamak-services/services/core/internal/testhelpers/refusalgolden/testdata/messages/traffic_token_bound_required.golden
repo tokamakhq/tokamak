@@ -1,0 +1,9 @@
+HTTP 422
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": "traffic_token_bound_required",
+  "message": "traffic_token_bound_required",
+  "retry_after_seconds": 0,
+  "retryable": false
+}

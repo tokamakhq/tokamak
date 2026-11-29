@@ -1,0 +1,5 @@
+# zizmor (https://docs.zizmor.sh) configuration.
+#
+# Every suppression here must say *why* and what would let us remove it.
+
+rules: {}

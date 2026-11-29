@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.5", features = ["string"] }
 clap_complete = "4.5"
-ureq = { version = "2.12", features = ["json"] }
+ureq = { version = "3.5", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 jsonc-parser = { version = "0.34.0", features = ["serde"] }

@@ -344,7 +344,7 @@ func (h *UsageHandler) GetPlatformDailyTrends(c *gin.Context) {
 // @Param sort_by query string false "Sort by field: tokens (default), requests, daily_avg, performance"
 // @Param limit query int false "Number of entries per page, defaults to 10"
 // @Param offset query int false "Offset for pagination, defaults to 0"
-// @Param internal_only query bool false "Filter to internal users only (@corp.test). Defaults to false — leaderboard shows all users unless explicitly opted in."
+// @Param internal_only query bool false "Filter to internal users only (INTERNAL_EMAIL domains or approved invites). Defaults to false — leaderboard shows all users unless explicitly opted in."
 // @Param agent_type query string false "Filter by worker type: claude, minimax, research. Empty = all."
 // @Success 200 {object} AdminLeaderboardResponse
 // @Failure 401 {object} map[string]string

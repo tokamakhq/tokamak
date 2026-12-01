@@ -427,7 +427,7 @@ type LeaderboardFilter struct {
 	SortBy       string // "tokens", "requests", "daily_avg", "performance"
 	Limit        int
 	Offset       int
-	InternalOnly bool   // Filter to internal email domains (@corp.test)
+	InternalOnly bool   // Filter to INTERNAL_EMAIL domains or approved invites
 	Provider     string // Filter by provider (e.g. "anthropic", "minimax", "research")
 }
 

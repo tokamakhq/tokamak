@@ -7514,7 +7514,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
-                        "description": "Filter to internal users only (@corp.test). Defaults to false — leaderboard shows all users unless explicitly opted in.",
+                        "description": "Filter to internal users only (INTERNAL_EMAIL domains or approved invites). Defaults to false — leaderboard shows all users unless explicitly opted in.",
                         "name": "internal_only",
                         "in": "query"
                     },

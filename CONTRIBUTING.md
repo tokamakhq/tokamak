@@ -61,5 +61,6 @@ These are enforced by CI and reviewers; the reasons are in [AGENTS.md](AGENTS.md
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (`fix(core): ...`,
   `feat(web): ...`, `docs: ...`, `chore(deps): ...`).
 - Fill in the pull request template. A maintainer reviews every PR; CI must be green.
-- By contributing you agree your work is licensed under the [MIT License](LICENSE). We
-  use the Developer Certificate of Origin: sign off your commits (`git commit -s`).
+- By contributing you agree your work is licensed under the
+  [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). We use the
+  Developer Certificate of Origin: sign off your commits (`git commit -s`).

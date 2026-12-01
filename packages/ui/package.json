@@ -1,7 +1,7 @@
 {
   "name": "@tokamak/ui",
   "version": "0.0.0",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "private": true,
   "description": "Tokamak design system. Brand tokens + React component library with Storybook documentation.",
   "type": "module",

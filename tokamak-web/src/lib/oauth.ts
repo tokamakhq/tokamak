@@ -195,8 +195,8 @@ type OIDCTokenGrant =
  * POST a grant to the backend's token proxy.
  *
  * This goes to Tokamak's own origin, NOT straight to Keycloak, and that is
- * load-bearing rather than incidental. The app is served from a public origin
- * while Keycloak resolves to a private, VPN-routed address, and Chrome refuses
+ * load-bearing rather than incidental. A deployment can serve the app from a
+ * public origin while Keycloak resolves to a private network address, and Chrome refuses
  * a public-origin `fetch()` aimed at a local-address subresource unless the
  * user has granted a per-origin, per-Chrome-profile permission — killing the
  * request with `net::ERR_FAILED` and "Permission was denied for this request

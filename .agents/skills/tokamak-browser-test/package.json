@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "CDP driver for the tokamak-browser-test Claude skill. Standalone npm project, outside the pnpm workspace.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "puppeteer-core": "^25.16.0"
   }

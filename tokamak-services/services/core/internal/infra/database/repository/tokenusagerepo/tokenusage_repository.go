@@ -824,15 +824,12 @@ func getSortExpression(sortBy string, days int) string {
 func (r *TokenUsageGormRepository) GetLeaderboard(ctx context.Context, filter tokenusage.LeaderboardFilter) ([]tokenusage.LeaderboardEntry, int64, error) {
 	var total int64
 
-	// Build internal+invited user filter condition
-	// Includes users with @corp.test emails OR users with approved invites
+	// Build internal+invited user filter condition: users on an INTERNAL_EMAIL
+	// domain OR users with approved invites.
 	internalFilter := ""
+	var internalArgs []interface{}
 	if filter.InternalOnly {
-		internalFilter = ` AND (
-			u.email LIKE '%@corp.test'
-			OR u.username LIKE '%@corp.test'
-			OR ir.status = 'approved'
-		)`
+		internalFilter, internalArgs = internalUserPredicate(internalEmailDomains())
 	}
 
 	// Build provider filter condition
@@ -850,7 +847,7 @@ func (r *TokenUsageGormRepository) GetLeaderboard(ctx context.Context, filter to
 			LEFT JOIN invite_requests ir ON LOWER(u.email) = LOWER(ir.email)
 			WHERE tu.created_at >= ? AND tu.created_at < ?
 		` + internalFilter + providerFilter
-		countArgs := []interface{}{filter.StartDate, filter.EndDate}
+		countArgs := append([]interface{}{filter.StartDate, filter.EndDate}, internalArgs...)
 		if filter.Provider != "" {
 			countArgs = append(countArgs, filter.Provider)
 		}
@@ -928,7 +925,7 @@ func (r *TokenUsageGormRepository) GetLeaderboard(ctx context.Context, filter to
 			ORDER BY row_num
 			LIMIT ? OFFSET ?
 		`
-		queryArgs = []interface{}{days, filter.StartDate, filter.EndDate}
+		queryArgs = append([]interface{}{days, filter.StartDate, filter.EndDate}, internalArgs...)
 		if filter.Provider != "" {
 			queryArgs = append(queryArgs, filter.Provider)
 		}
@@ -1041,7 +1038,10 @@ func (r *TokenUsageGormRepository) GetPlatformStats(ctx context.Context, startDa
 	var stats statsRow
 
 	var query string
+	args := []interface{}{startDate, endDate}
 	if internalOnly {
+		internalFilter, internalArgs := internalUserPredicate(internalEmailDomains())
+		args = append(args, internalArgs...)
 		query = `
 			WITH user_totals AS (
 				SELECT
@@ -1052,11 +1052,7 @@ func (r *TokenUsageGormRepository) GetPlatformStats(ctx context.Context, startDa
 				JOIN users u ON CAST(tu.user_id AS BIGINT) = u.id
 				LEFT JOIN invite_requests ir ON LOWER(u.email) = LOWER(ir.email)
 				WHERE tu.created_at >= ? AND tu.created_at < ?
-				AND (
-					u.email LIKE '%@corp.test'
-					OR u.username LIKE '%@corp.test'
-					OR ir.status = 'approved'
-				)
+				` + internalFilter + `
 				GROUP BY tu.user_id
 			),
 			top_user AS (
@@ -1100,7 +1096,7 @@ func (r *TokenUsageGormRepository) GetPlatformStats(ctx context.Context, startDa
 		`
 	}
 
-	err := r.db.WithContext(ctx).Raw(exactLegacyQuery(query, startDate, endDate), startDate, endDate).Scan(&stats).Error
+	err := r.db.WithContext(ctx).Raw(exactLegacyQuery(query, startDate, endDate), args...).Scan(&stats).Error
 	if err != nil {
 		return nil, fmt.Errorf("get platform stats: %w", err)
 	}
@@ -1156,7 +1152,10 @@ func (r *TokenUsageGormRepository) GetUserEnhancedDetails(ctx context.Context, u
 	// Get global rank
 	var globalRank int
 	var rankQuery string
+	rankArgs := []interface{}{startDate, endDate}
 	if internalOnly {
+		internalFilter, internalArgs := internalUserPredicate(internalEmailDomains())
+		rankArgs = append(rankArgs, internalArgs...)
 		rankQuery = `
 			WITH user_totals AS (
 				SELECT
@@ -1167,11 +1166,7 @@ func (r *TokenUsageGormRepository) GetUserEnhancedDetails(ctx context.Context, u
 				JOIN users u ON CAST(tu.user_id AS BIGINT) = u.id
 				LEFT JOIN invite_requests ir ON LOWER(u.email) = LOWER(ir.email)
 				WHERE tu.created_at >= ? AND tu.created_at < ?
-				AND (
-					u.email LIKE '%@corp.test'
-					OR u.username LIKE '%@corp.test'
-					OR ir.status = 'approved'
-				)
+				` + internalFilter + `
 				GROUP BY tu.user_id
 			)
 			SELECT COALESCE(rank, 0) FROM user_totals WHERE user_id = ?
@@ -1190,7 +1185,7 @@ func (r *TokenUsageGormRepository) GetUserEnhancedDetails(ctx context.Context, u
 			SELECT COALESCE(rank, 0) FROM user_totals WHERE user_id = ?
 		`
 	}
-	err = r.db.WithContext(ctx).Raw(rankQuery, startDate, endDate, userID).Scan(&globalRank).Error
+	err = r.db.WithContext(ctx).Raw(rankQuery, append(rankArgs, userID)...).Scan(&globalRank).Error
 	if err != nil {
 		return nil, fmt.Errorf("get global rank: %w", err)
 	}

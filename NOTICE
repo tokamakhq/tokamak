@@ -6,6 +6,20 @@ Third-party components keep their own licences. The gitleaks rule set vendored
 under scripts/security and tokamak-services/services/core (guardrail rules) is
 MIT licensed; see the GITLEAKS_LICENSE files next to it.
 
+Distributed builds bundle or load these components under non-MIT licences,
+used unmodified:
+
+- elkjs (https://github.com/kieler/elkjs), bundled into the tokamak-admin web
+  app, is used under the Eclipse Public License 2.0
+  (https://www.eclipse.org/legal/epl-2.0/), chosen from its
+  "EPL-2.0 OR GPL-3.0-or-later" dual licence. Its source is available at the
+  URL above.
+- libvips, shipped as the @img/sharp-libvips-* native packages that Next.js's
+  sharp dependency loads in the tokamak-docs build, is licensed under the GNU
+  Lesser General Public License 3.0 or later
+  (https://www.gnu.org/licenses/lgpl-3.0.html). Its source is available at
+  https://github.com/libvips/libvips.
+
 Third-party marks and artwork
 
 Product and brand names and logos shown in the documentation and the apps

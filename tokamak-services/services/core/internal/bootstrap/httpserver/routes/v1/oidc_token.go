@@ -15,15 +15,15 @@ import (
 
 // The browser-side PKCE token exchange, proxied server-side.
 //
-// Why this endpoint exists: the SPA is served from a public origin
-// (dev.example.com → Cloudflare) while Keycloak resolves to a private,
-// VPN-routed address (auth-dev.corp.test → 10.x). Chrome's Local Network
+// Why this endpoint exists: a deployment can serve the SPA from a public
+// origin (app.example.com) while Keycloak resolves to a private network
+// address (auth.example.com → 10.x). Chrome's Local Network
 // Access rules refuse a public-origin `fetch()` aimed at a local-address
 // subresource unless the user has granted a per-origin, per-profile
 // permission, and kill it with `net::ERR_FAILED`:
 //
 //	Access to fetch at '…/protocol/openid-connect/token' from origin
-//	'https://dev.example.com' has been blocked by CORS policy: Permission
+//	'https://app.example.com' has been blocked by CORS policy: Permission
 //	was denied for this request to access the `local` address space.
 //
 // The redirect to Keycloak's login page is a top-level navigation, which
@@ -32,7 +32,7 @@ import (
 // `invalid_grant / "Code not valid"` on any replay. Routing the exchange
 // through Core keeps the browser talking only to the app's own public
 // origin, which fixes it for every user, profile and browser at once and
-// drops the VPN dependency from the login path.
+// removes the private-network dependency from the login path.
 //
 // This is deliberately NOT a general-purpose proxy. Only the two grant
 // types the browser flow needs are accepted, and `client_id` /

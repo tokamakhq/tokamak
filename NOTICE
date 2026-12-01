@@ -1,19 +1,28 @@
 Tokamak
-Copyright (c) 2026 Tokamak contributors, licensed under the MIT License (see LICENSE).
+Copyright (c) 2026 Tokamak contributors.
 https://github.com/tokamakhq/tokamak
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 (AGPL-3.0-only). It is distributed WITHOUT ANY
+WARRANTY; see the LICENSE file for the full terms.
+
+Releases before the switch to the AGPL (up to and including commit 370bd03)
+were published under the MIT License; copies obtained under those terms keep
+them.
 
 Third-party components keep their own licences. The gitleaks rule set vendored
 under scripts/security and tokamak-services/services/core (guardrail rules) is
 MIT licensed; see the GITLEAKS_LICENSE files next to it.
 
-Distributed builds bundle or load these components under non-MIT licences,
+Distributed builds bundle or load these components under copyleft licences,
 used unmodified:
 
 - elkjs (https://github.com/kieler/elkjs), bundled into the tokamak-admin web
-  app, is used under the Eclipse Public License 2.0
-  (https://www.eclipse.org/legal/epl-2.0/), chosen from its
-  "EPL-2.0 OR GPL-3.0-or-later" dual licence. Its source is available at the
-  URL above.
+  app, is used under the GNU General Public License 3.0 or later
+  (https://www.gnu.org/licenses/gpl-3.0.html), chosen from its
+  "EPL-2.0 OR GPL-3.0-or-later" dual licence for compatibility with the AGPL.
+  Its source is available at the URL above.
 - libvips, shipped as the @img/sharp-libvips-* native packages that Next.js's
   sharp dependency loads in the tokamak-docs build, is licensed under the GNU
   Lesser General Public License 3.0 or later

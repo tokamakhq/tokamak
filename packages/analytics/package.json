@@ -1,7 +1,7 @@
 {
   "name": "@tokamak/analytics",
   "version": "0.0.0",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "private": true,
   "description": "Shared usage-analytics kit: the multi-level (API key / user / team / organization / platform) usage dashboard the customer app and the admin console both render.",
   "type": "module",

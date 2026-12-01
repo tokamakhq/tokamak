@@ -288,4 +288,10 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). Security issues: [SECURITY.md](./SECUR
 
 ## License
 
-Tokamak is licensed under the [MIT License](./LICENSE).
+Tokamak is licensed under the [GNU Affero General Public License v3.0](./LICENSE)
+(`AGPL-3.0-only`). Third-party components keep their own licences; see [NOTICE](./NOTICE).
+
+The AGPL's network clause (section 13) applies to the services: if you run a modified
+version of Tokamak and let users interact with it over a network, you must offer those
+users the corresponding source code of your version. Running it unmodified, or using it
+only internally, carries no extra obligation.

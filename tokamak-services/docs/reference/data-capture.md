@@ -137,6 +137,19 @@ repeated purge retries. The audit entry records both counts.
 Hive-style partitions read directly in Athena, DuckDB and Spark. The platform
 bucket is `ARCHIVE_S3_*` under `CAPTURE_S3_KEY_PREFIX` (default `captures`).
 
+With no platform bucket configured, `CAPTURE_LOCAL_STORAGE_PATH` makes a
+directory on core's disk the platform store instead (Tokamak Lite sets it to
+`/data/capture`). The key layout is the same; files are written atomically
+with mode 0600, and keys that are absolute or escape the directory are
+refused. It suits a single core instance only. A local store cannot presign,
+so record and export links become API paths that stream the object through
+core under the route's own authorization:
+`GET /v1/admin/active-org/captures/exports/:exportId/files/*fileName`,
+`GET /v1/me/captures/exports/:exportId/files/*fileName` (the export's owner
+only) and `GET /v1/admin/active-org/captures/records/:executionId/raw`. Only a
+file listed in that finished export is served. S3 keeps precedence when both
+are configured.
+
 Records, blocks and export parts are gzip bytes stored as `application/gzip`
 with `Cache-Control: no-transform` and **no `Content-Encoding`**. Objects
 written before 2026-10-01 carried `Content-Encoding: gzip`; a proxy in front

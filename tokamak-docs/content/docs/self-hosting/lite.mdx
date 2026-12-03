@@ -1,0 +1,59 @@
+---
+title: Tokamak Lite
+description: One container plus PostgreSQL, for self-hosting, evaluation and usage tracking
+---
+
+Tokamak Lite runs the gateway, core and auth services, the web app and the platform console in a single container. Its only dependency is PostgreSQL. It has routing, usage tracking, analytics, insights, data capture, guardrails, API keys and roles, but no billing: nothing is charged, and usage costs are still recorded and shown.
+
+Use the full deployment instead when you need prepaid credit, single sign-on through an identity provider, or more than one core instance.
+
+## Start it
+
+From a checkout of the repository:
+
+```bash
+TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
+TOKAMAK_LITE_ADMIN_PASSWORD='choose a long password' \
+  docker compose -f infra/docker/tokamak/compose.lite.yml up -d --build
+```
+
+- Web app and API: `http://localhost:8080`
+- Platform console: `http://localhost:8081`
+
+Sign in with the administrator email and password. The account is created on the first start only and is a platform owner. Create a shared organization from the web app, then turn on its features (data capture, guardrails, insights) under **Organizations** in the console. People you add get a personal organization at their first sign-in.
+
+Point your tools at `http://localhost:8080/v1` with an API key created in the web app.
+
+## Sign-in
+
+Lite signs people in with an email and password that it checks itself. There is no self-service sign-up and no password-reset email. To add a person or reset a password, run this inside the container with the password on standard input:
+
+```bash
+printf '%s\n' 'their long password' | \
+  docker exec -i tokamak-lite-tokamak-lite-1 tokamak-lite user set-password --email person@example.com --create
+```
+
+Setting a password ends that person's existing sessions. After 10 wrong passwords an account is locked for 15 minutes.
+
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `TOKAMAK_LITE_DATABASE_URL` | set by the Compose file | PostgreSQL URL. The only required value. |
+| `TOKAMAK_LITE_PUBLIC_URL` | `http://localhost:8080` | Address people and tools use for the web app and API |
+| `TOKAMAK_LITE_ADMIN_PUBLIC_URL` | `http://localhost:8081` | Address of the platform console. Must differ from the public URL. |
+| `TOKAMAK_LITE_ADMIN_EMAIL` / `TOKAMAK_LITE_ADMIN_PASSWORD` | none | The first administrator, created on first start |
+
+Other service settings, such as `TOKAMAK_CORE_INSIGHTS_SUMMARY_MODEL`, pass straight through to the service they name.
+
+## Going beyond your own machine
+
+The Compose file publishes both ports on `127.0.0.1` only. Before others can reach Lite:
+
+1. Put a TLS-terminating reverse proxy in front of ports 8080 and 8081.
+2. Set `TOKAMAK_LITE_PUBLIC_URL` and `TOKAMAK_LITE_ADMIN_PUBLIC_URL` to the proxy's `https://` addresses. Lite then applies its production checks.
+3. Use a strong PostgreSQL password.
+
+## Back up
+
+Back up the database and the `lite-data` volume together. On first start Lite writes its signing and encryption keys to `/data/secrets/lite.env` in that volume. Without that file, everyone is signed out and stored provider keys can no longer be read. Captured request bodies are also kept in this volume.

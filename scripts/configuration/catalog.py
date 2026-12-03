@@ -24,6 +24,9 @@ def is_sensitive(key):
     # the email-and-password sign-in form.
     if key == "PASSWORD_LOGIN_ENABLED":
         return False
+    # Likewise a mode name: "keycloak" or "local" (Tokamak Lite).
+    if key == "PASSWORD_DIRECTORY":
+        return False
     return bool(re.search(r'SECRET|PASSWORD|PRIVATE_KEY|API_KEY$|ACCESS_KEY_ID$|SECRET_ACCESS_KEY$|TOKENS?(?:_(?:CURRENT|PREVIOUS|NEXT))?$|API_KEYS?$|INTERNAL_TOKENS?$|OPS_TOKENS?$|DSN$|ENCRYPTION_KEY(?:_PREVIOUS)?$|OTLP(?:_TRACES)?_HEADERS$', key))
 
 

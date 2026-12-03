@@ -154,6 +154,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKAMAK_AUTH_OTEL_EXPORTER_OTLP_TRACES_HEADERS` | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | string | yes | service default / unset | no |
 | `TOKAMAK_AUTH_OTEL_SERVICE_NAME` | `OTEL_SERVICE_NAME` | string | no |  | no |
 | `TOKAMAK_AUTH_OTEL_TRACES_SAMPLER_ARG` | `OTEL_TRACES_SAMPLER_ARG` | string | no |  | no |
+| `TOKAMAK_AUTH_PASSWORD_DIRECTORY` | `PASSWORD_DIRECTORY` | string | no | keycloak | no |
 | `TOKAMAK_AUTH_PASSWORD_LOGIN_ENABLED` | `PASSWORD_LOGIN_ENABLED` | bool | no | service default / unset | no |
 | `TOKAMAK_AUTH_PREVIEW_AUTH_EMAIL` | `PREVIEW_AUTH_EMAIL` | string | no | preview@tokamak.local | no |
 | `TOKAMAK_AUTH_PREVIEW_AUTH_ISSUER` | `PREVIEW_AUTH_ISSUER` | string | no | preview_local | no |
@@ -237,6 +238,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKAMAK_CORE_BILLING_SERVICE_TOKEN` | `TOKAMAK_BILLING_SERVICE_TOKEN` | string | yes | service default / unset | no |
 | `TOKAMAK_CORE_BILLING_SERVICE_TOKEN_SCOPE` | `TOKAMAK_BILLING_SERVICE_TOKEN_SCOPE` | string | no | billing:internal | no |
 | `TOKAMAK_CORE_BILLING_SETTLE_PERSIST_TIMEOUT` | `TOKAMAK_BILLING_SETTLE_PERSIST_TIMEOUT` | duration | no | 30s | no |
+| `TOKAMAK_CORE_BILLING_UI_DISABLED` | `BILLING_UI_DISABLED` | bool | no | false | no |
 | `TOKAMAK_CORE_BILLING_URL` | `TOKAMAK_BILLING_URL` | string | no | service default / unset | no |
 | `TOKAMAK_CORE_BYOK_ALLOW_ENDPOINT_OVERRIDE` | `TOKAMAK_BYOK_ALLOW_ENDPOINT_OVERRIDE` | bool | no | false | no |
 | `TOKAMAK_CORE_BYOK_ENDPOINT_OVERRIDES` | `TOKAMAK_BYOK_ENDPOINT_OVERRIDES` | string | no | service default / unset | no |
@@ -246,6 +248,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKAMAK_CORE_CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS` | `CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS` | bool | no | false | no |
 | `TOKAMAK_CORE_CAPTURE_ENABLED` | `CAPTURE_ENABLED` | bool | no | true | no |
 | `TOKAMAK_CORE_CAPTURE_FLUSH_INTERVAL` | `CAPTURE_FLUSH_INTERVAL` | duration | no | 250ms | no |
+| `TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH` | `CAPTURE_LOCAL_STORAGE_PATH` | string | no | service default / unset | no |
 | `TOKAMAK_CORE_CAPTURE_MAX_ATTEMPTS` | `CAPTURE_MAX_ATTEMPTS` | int | no | 50 | no |
 | `TOKAMAK_CORE_CAPTURE_MAX_RESPONSE_BYTES` | `CAPTURE_MAX_RESPONSE_BYTES` | int | no | 8388608 | no |
 | `TOKAMAK_CORE_CAPTURE_MEMORY_BUDGET_BYTES` | `CAPTURE_MEMORY_BUDGET_BYTES` | int | no | 268435456 | no |

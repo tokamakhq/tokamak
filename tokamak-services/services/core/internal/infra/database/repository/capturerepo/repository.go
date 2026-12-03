@@ -52,6 +52,28 @@ func (r settingsRow) domain() capture.Settings {
 		Redact: r.Redact, DefaultTags: tags, DroppedCount: r.DroppedCount, UpdatedBy: r.UpdatedBy, UpdatedAt: r.UpdatedAt}
 }
 
+// PlatformRecordsOutside reports whether any platform-provider capture
+// record names a bucket other than bucket: an object the given platform
+// store did not write. It answers on the first such row.
+func (r *Repository) PlatformRecordsOutside(ctx context.Context, bucket string) (bool, error) {
+	var found bool
+	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM capture_records WHERE storage_provider = ? AND bucket <> ?)`,
+		capture.DestinationPlatform, bucket).Scan(&found).Error
+	return found, err
+}
+
+// PlatformRowsExist reports whether any capture record, session, export or
+// block still depends on the platform store.
+func (r *Repository) PlatformRowsExist(ctx context.Context) (bool, error) {
+	var found bool
+	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM capture_records WHERE storage_provider = @p)
+		OR EXISTS (SELECT 1 FROM capture_sessions WHERE storage_provider = @p)
+		OR EXISTS (SELECT 1 FROM capture_exports WHERE storage_provider = @p)
+		OR EXISTS (SELECT 1 FROM capture_blocks WHERE storage_provider = @p)`,
+		map[string]any{"p": capture.DestinationPlatform}).Scan(&found).Error
+	return found, err
+}
+
 func (r *Repository) GetSettings(ctx context.Context, orgID uint) (capture.Settings, error) {
 	var rows []settingsRow
 	if err := r.db.WithContext(ctx).Raw(`SELECT * FROM org_capture_settings WHERE organization_id = ?`, orgID).Scan(&rows).Error; err != nil {

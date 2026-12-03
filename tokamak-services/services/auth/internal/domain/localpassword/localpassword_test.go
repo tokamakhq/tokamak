@@ -66,3 +66,53 @@ func TestLocked(t *testing.T) {
 		t.Fatal("an expired lock is not in force")
 	}
 }
+
+func TestParseHashAcceptsOnlyCanonicalPHC(t *testing.T) {
+	h, err := Hash("a password value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := ParseHash(h); err != nil || p.Memory != argonMemoryKiB || p.Iterations != argonTime || len(p.Key) != argonKeyLen {
+		t.Fatalf("a hash this package made parses: %+v %v", p, err)
+	}
+	parts := strings.Split(h, "$")
+	for name, bad := range map[string]string{
+		"prefix only":       "$argon2id$",
+		"prefix and junk":   "$argon2id$garbage",
+		"missing key":       strings.Join(parts[:5], "$"),
+		"trailing space":    h + " ",
+		"trailing field":    h + "$extra",
+		"bad version":       strings.Replace(h, "v=19", "v=16", 1),
+		"version suffix":    strings.Replace(h, "v=19", "v=19z", 1),
+		"zero memory":       strings.Replace(h, "m=19456", "m=0", 1),
+		"huge memory":       strings.Replace(h, "m=19456", "m=99999999", 1),
+		"params suffix":     strings.Replace(h, "p=1", "p=1,x=2", 1),
+		"bad salt":          strings.Join([]string{"", "argon2id", parts[2], parts[3], "!!", parts[5]}, "$"),
+		"short key":         strings.Join([]string{"", "argon2id", parts[2], parts[3], parts[4], "AAAA"}, "$"),
+		"padded base64 key": h + "=",
+	} {
+		if _, err := ParseHash(bad); !errors.Is(err, ErrMalformedHash) {
+			t.Errorf("%s: %q must be refused, got %v", name, bad, err)
+		}
+		if ok, err := Verify(bad, "a password value"); ok || !errors.Is(err, ErrMalformedHash) {
+			t.Errorf("%s: Verify must refuse it too: %v %v", name, ok, err)
+		}
+	}
+}
+
+func TestDummyHashIsComputedLazily(t *testing.T) {
+	// Importing the package did not compute it (tests in this package that
+	// ran earlier may have, so only the contract after first use is checked
+	// when it is already set).
+	before := dummyHash
+	BurnTime("anything")
+	if dummyHash == "" {
+		t.Fatal("the dummy hash exists after first use")
+	}
+	if before != "" && before != dummyHash {
+		t.Fatal("the dummy hash is computed once")
+	}
+	if _, err := ParseHash(dummyHash); err != nil {
+		t.Fatalf("the dummy hash is a valid PHC string: %v", err)
+	}
+}

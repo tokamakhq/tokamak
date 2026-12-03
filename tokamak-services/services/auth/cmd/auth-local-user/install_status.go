@@ -3,14 +3,17 @@ package main
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 
+	authdatabase "tokamak/auth/internal/infrastructure/database"
 	"tokamak/contract/dbutil"
 )
 
@@ -117,8 +120,9 @@ func claimKeyringCmd(ctx context.Context, args []string, dsn, schema string, std
 
 // checkKeyringCmd reports, without writing, how the installation claim
 // relates to fingerprint F: "match" (the claim holds F), "mismatch" (it holds
-// another fingerprint) or "none" (unclaimed); exit 0. It fails when the
-// schema is not migrated. It reads inside a READ ONLY transaction.
+// another fingerprint), "none" (the table exists, unclaimed) or "absent" (no
+// local_install table: no schema or not migrated); exit 0. It reads inside a
+// READ ONLY transaction.
 func checkKeyringCmd(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("check-keyring", flag.ContinueOnError)
 	raw := fs.String("fingerprint", "", "fingerprint of the launcher's keyring")
@@ -141,6 +145,9 @@ func checkKeyringCmd(ctx context.Context, args []string, dsn, schema string, std
 const (
 	keyringMatch = "match"
 	keyringNone  = "none"
+	// keyringAbsent: there is no local_install table (no schema, or not
+	// migrated yet), so nothing can have claimed the database.
+	keyringAbsent = "absent"
 )
 
 func checkKeyring(ctx context.Context, dsn, schema, fingerprint string) (string, error) {
@@ -159,7 +166,8 @@ func checkKeyring(ctx context.Context, dsn, schema, fingerprint string) (string,
 		return "", fmt.Errorf("check local_install: %w", err)
 	}
 	if !exists {
-		return "", errors.New("the auth schema is not migrated (no local_install table); run `auth-local-user migrate` first")
+		// No schema or not migrated yet: nothing has claimed it.
+		return keyringAbsent, nil
 	}
 	var held string
 	switch err := tx.QueryRowContext(ctx, `SELECT keyring_fingerprint FROM `+quoted+`.local_install WHERE id = 1`).Scan(&held); {
@@ -201,4 +209,100 @@ ON CONFLICT (id) DO NOTHING`, fingerprint); err != nil {
 		return keyringClaimed, nil
 	}
 	return keyringMismatch, nil
+}
+
+// migrateAndClaimCmd migrates the auth schema and claims it for fingerprint
+// F in one process, serialised with every other migrate-and-claim on the
+// same schema by a session-level advisory lock. A database that another
+// installation has already claimed is left exactly as it is: "mismatch" is
+// printed WITHOUT migrating. Otherwise the migrations run, the claim is
+// written if absent, and "claimed" is printed. Both exit 0.
+func migrateAndClaimCmd(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("migrate-and-claim", flag.ContinueOnError)
+	raw := fs.String("fingerprint", "", "fingerprint of the launcher's keyring")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	fingerprint := strings.TrimSpace(*raw)
+	if fingerprint == "" || len(fingerprint) > maxKeyringFingerprint {
+		return fmt.Errorf("--fingerprint is required (1-%d characters)", maxKeyringFingerprint)
+	}
+	result, err := migrateAndClaim(ctx, dsn, schema, fingerprint)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, result)
+	return nil
+}
+
+// installLockKey is the session advisory lock migrate-and-claim holds; it
+// is namespaced by schema so two auth schemas never wait on each other.
+const installLockKey = `hashtextextended('tokamak-auth:local-install:' || $1, 0)`
+
+func migrateAndClaim(ctx context.Context, dsn, schema, fingerprint string) (result string, err error) {
+	db, name, quoted, err := openAuthDB(dsn, schema)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return "", fmt.Errorf("connect: %w", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(`+installLockKey+`)`, name); err != nil {
+		return "", fmt.Errorf("lock installation: %w", err)
+	}
+	defer func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, uerr := conn.ExecContext(uctx, `SELECT pg_advisory_unlock(`+installLockKey+`)`, name); uerr != nil {
+			// Never return a connection that still holds the lock to a pool;
+			// closing the session releases it.
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+
+	held, err := heldFingerprint(ctx, conn, quoted)
+	if err != nil {
+		return "", err
+	}
+	if held != "" && held != fingerprint {
+		return keyringMismatch, nil
+	}
+	if err := authdatabase.RunMigrations(ctx, authdatabase.Config{DSN: dsn, Schema: name}); err != nil {
+		return "", fmt.Errorf("migrate: %w", err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO `+quoted+`.local_install (id, keyring_fingerprint) VALUES (1, $1)
+ON CONFLICT (id) DO NOTHING`, fingerprint); err != nil {
+		return "", fmt.Errorf("claim installation: %w", err)
+	}
+	if held, err = heldFingerprint(ctx, conn, quoted); err != nil {
+		return "", err
+	}
+	if held != fingerprint {
+		// Claimed meanwhile by a claim-keyring that does not take this lock.
+		return keyringMismatch, nil
+	}
+	return keyringClaimed, nil
+}
+
+// heldFingerprint returns the claimed fingerprint, or "" when the schema,
+// the table or the row does not exist.
+func heldFingerprint(ctx context.Context, conn *sql.Conn, quoted string) (string, error) {
+	var exists bool
+	if err := conn.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, quoted+".local_install").Scan(&exists); err != nil {
+		return "", fmt.Errorf("check local_install: %w", err)
+	}
+	if !exists {
+		return "", nil
+	}
+	var held string
+	switch err := conn.QueryRowContext(ctx, `SELECT keyring_fingerprint FROM `+quoted+`.local_install WHERE id = 1`).Scan(&held); {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("read installation claim: %w", err)
+	}
+	return held, nil
 }

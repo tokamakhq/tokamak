@@ -23,6 +23,7 @@ func TestFlagValueThatIsAFlagIsRefused(t *testing.T) {
 		{"seed-service-token", "--name", "tokamak-core", "--scopes", "--ttl", "1h"},
 		{"claim-keyring", "--fingerprint", "--fingerprint"},
 		{"check-keyring", "--fingerprint", "--fingerprint"},
+		{"migrate-and-claim", "--fingerprint", "--fingerprint"},
 	} {
 		var out bytes.Buffer
 		err := run(args, strings.NewReader(""), &out)

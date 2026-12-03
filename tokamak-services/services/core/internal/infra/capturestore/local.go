@@ -23,6 +23,14 @@ import (
 // through its own authenticated routes.
 var ErrPresignUnsupported = capture.ErrPresignUnsupported
 
+// maxComponentBytes is the longest path component the store accepts: NAME_MAX
+// on Linux filesystems (ext4, xfs, btrfs), counted in bytes.
+const maxComponentBytes = 255
+
+// LocalBucket is the bucket name the local store reports (Bucket) and so the
+// bucket capture records written to it carry.
+const LocalBucket = "local"
+
 // ErrInvalidKey refuses a key that is not a clean relative path under the root.
 var ErrInvalidKey = errors.New("capture: invalid object key")
 
@@ -45,6 +53,10 @@ const (
 	markerBody   = "tokamak capture staging directory: owned by core's local capture store; do not write here\n"
 	stagingNameN = 24 // hex characters in a staging file name (12 random bytes)
 )
+
+// StagingMarkerPath is the marker's path relative to a store root: its
+// presence shows a local store has been initialized there.
+var StagingMarkerPath = filepath.Join(stagingDir, markerName)
 
 // ErrStagingNotOwned is NewLocal's refusal of a .staging entry it did not
 // create: a symlink, a non-directory, or a directory without the marker.
@@ -116,6 +128,16 @@ func NewLocal(root, prefix string) (*LocalStore, error) {
 	}
 	if !descriptorRelative && !allowPathBasedStore {
 		return nil, ErrLocalStoreUnsupported
+	}
+	// Every key the domain builds starts with the prefix, so a prefix Put
+	// would refuse (non-canonical, traversing, or the reserved .staging)
+	// would make every write fail at run time: refuse it here, with Put's
+	// exact rules, before any directory is created or claimed. An empty
+	// prefix stays supported.
+	if p := strings.Trim(prefix, "/"); p != "" {
+		if _, err := (&LocalStore{}).path(p + "/org=0/probe.json.gz"); err != nil {
+			return nil, fmt.Errorf("capture local storage key prefix %q: %w", prefix, err)
+		}
 	}
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -267,7 +289,7 @@ func (s *LocalStore) Close() error {
 }
 
 // Bucket names the storage in index rows and the console.
-func (s *LocalStore) Bucket() string { return "local" }
+func (s *LocalStore) Bucket() string { return LocalBucket }
 func (s *LocalStore) Prefix() string { return s.prefix }
 func (s *LocalStore) Root() string   { return s.root }
 
@@ -282,6 +304,11 @@ func (s *LocalStore) path(key string) (string, error) {
 	for _, seg := range strings.Split(key, "/") {
 		if seg == ".." {
 			return "", fmt.Errorf("%w: %q", ErrInvalidKey, key)
+		}
+		// A component the filesystem cannot create (NAME_MAX, 255 bytes on
+		// Linux filesystems) would fail every Put with ENAMETOOLONG.
+		if len(seg) > maxComponentBytes {
+			return "", fmt.Errorf("%w: a path component of %q is %d bytes (limit %d)", ErrInvalidKey, key, len(seg), maxComponentBytes)
 		}
 	}
 	clean := path.Clean(key)

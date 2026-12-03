@@ -22,6 +22,7 @@ func TestStrayArgumentsAreRejected(t *testing.T) {
 		{"install-status", "stray"},
 		{"bootstrap-status", "stray"},
 		{"check-keyring", "--fingerprint", "f", "stray"},
+		{"migrate-and-claim", "--fingerprint", "f", "stray"},
 		{"claim-keyring", "--fingerprint", "f", "stray"},
 	} {
 		var out bytes.Buffer

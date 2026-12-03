@@ -48,9 +48,9 @@ func TestMain(m *testing.M) {
 			_ = f.Close()
 			if len(os.Args) > 3 && os.Args[1] == "check-keyring" && os.Args[2] == "--fingerprint" {
 				// Read-only: never writes the "keyring" file.
-				if _, err := os.Stat(filepath.Join(dir, "check-keyring-fails")); err == nil {
-					_, _ = os.Stderr.WriteString("the auth schema is not migrated\n")
-					os.Exit(1)
+				if _, err := os.Stat(filepath.Join(dir, "check-keyring-absent")); err == nil {
+					_, _ = os.Stdout.Write([]byte("absent" + string(rune(10))))
+					os.Exit(0)
 				}
 				claimed, err := os.ReadFile(filepath.Join(dir, "keyring"))
 				answer := "match"
@@ -63,9 +63,20 @@ func TestMain(m *testing.M) {
 				_, _ = os.Stdout.Write([]byte(answer + "\n"))
 				os.Exit(0)
 			}
-			if len(os.Args) > 3 && os.Args[1] == "claim-keyring" && os.Args[2] == "--fingerprint" {
+			if len(os.Args) > 3 && os.Args[1] == "migrate-and-claim" && os.Args[2] == "--fingerprint" {
+				// Fails (database not up, connection lost) for the first N
+				// runs, N being the content of "migrate-and-claim-transient".
+				if n, err := os.ReadFile(filepath.Join(dir, "migrate-and-claim-transient")); err == nil {
+					calls, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
+					limit, _ := strconv.Atoi(strings.TrimSpace(string(n)))
+					if strings.Count(string(calls), "migrate-and-claim") <= limit {
+						_, _ = os.Stderr.WriteString("auth-local-user: connection refused" + string(rune(10)))
+						os.Exit(1)
+					}
+				}
 				// The "database" is the bin directory: its "keyring" file holds
-				// the claimed fingerprint, or the answer to force.
+				// the claimed fingerprint, or the answer to force. Migration is
+				// recorded in "migrated" only when the answer is claimed.
 				claimed, err := os.ReadFile(filepath.Join(dir, "keyring"))
 				answer := "claimed"
 				switch {
@@ -75,6 +86,9 @@ func TestMain(m *testing.M) {
 					answer = "maybe"
 				case string(claimed) != os.Args[3]:
 					answer = "mismatch"
+				}
+				if answer == "claimed" {
+					_ = os.WriteFile(filepath.Join(dir, "migrated"), nil, 0o600)
 				}
 				_, _ = os.Stdout.Write([]byte(answer + "\n"))
 				os.Exit(0)
@@ -1245,12 +1259,15 @@ func TestServiceTokenIsABearerToken68(t *testing.T) {
 	}
 }
 
-func TestAMismatchedClaimIsRefusedBeforeMigrating(t *testing.T) {
+func TestMigrateAndClaimIsOneStep(t *testing.T) {
 	bin := fakeAuthLocalUser(t)
-	cfg := testConfig(t, map[string]string{"TOKAMAK_LITE_BIN_DIR": bin})
+	cfg := testConfig(t, map[string]string{"TOKAMAK_LITE_BIN_DIR": bin, "TOKAMAK_LITE_START_TIMEOUT": "2s"})
 	sec := testSecrets(t, cfg)
-	boot := func(files map[string]string) ([]string, error) {
-		for _, f := range []string{"install", "keyring", "check-keyring-fails", "calls.log"} {
+	old := dbRetryInterval
+	dbRetryInterval = 50 * time.Millisecond
+	defer func() { dbRetryInterval = old }()
+	boot := func(files map[string]string) ([]string, bool, error) {
+		for _, f := range []string{"keyring", "migrated", "migrate-and-claim-transient", "calls.log"} {
 			_ = os.Remove(filepath.Join(bin, f))
 		}
 		for f, content := range files {
@@ -1259,39 +1276,93 @@ func TestAMismatchedClaimIsRefusedBeforeMigrating(t *testing.T) {
 		err := NewSupervisor(cfg, sec, log.New(io.Discard, "", 0), io.Discard).Bootstrap(context.Background())
 		raw, _ := os.ReadFile(filepath.Join(bin, "calls.log"))
 		var steps []string
-		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), string(rune(10))) {
 			if f := strings.Fields(line); len(f) > 0 {
 				steps = append(steps, f[0])
 			}
 		}
-		return steps, err
+		_, merr := os.Stat(filepath.Join(bin, "migrated"))
+		return steps, merr == nil, err
 	}
 	order := func(steps []string) string { return strings.Join(steps, ",") }
 
-	// Initialized database claimed by another keyring: refused, nothing migrated.
-	steps, err := boot(map[string]string{"install": "initialized", "keyring": "someone-else"})
-	if err == nil || !strings.Contains(err.Error(), "Nothing was migrated") || order(steps) != "install-status,check-keyring" {
-		t.Fatalf("mismatch: %v, steps %v", err, steps)
+	// Claimed by another keyring: refused, never migrated, nothing after it.
+	steps, migrated, err := boot(map[string]string{"keyring": "someone-else"})
+	if err == nil || !strings.Contains(err.Error(), "Nothing was migrated") || migrated || order(steps) != "migrate-and-claim" {
+		t.Fatalf("mismatch: %v, migrated %v, steps %v", err, migrated, steps)
 	}
-	// Initialized and matching: checked, then migrated and claimed.
-	steps, err = boot(map[string]string{"install": "initialized", "keyring": sec.Fingerprint()})
-	if err != nil || !strings.HasPrefix(order(steps), "install-status,check-keyring,migrate,claim-keyring,") {
-		t.Fatalf("match: %v, steps %v", err, steps)
+	// A mismatch behind transient failures: retried, then refused, never migrated.
+	steps, migrated, err = boot(map[string]string{"keyring": "someone-else", "migrate-and-claim-transient": "2"})
+	if err == nil || !strings.Contains(err.Error(), "Nothing was migrated") || migrated || order(steps) != "migrate-and-claim,migrate-and-claim,migrate-and-claim" {
+		t.Fatalf("transient then mismatch: %v, migrated %v, steps %v", err, migrated, steps)
 	}
-	// Initialized but unclaimed (none), and an older schema where the check
-	// itself fails: both continue to migrate and the atomic claim.
+	// Failing every time: stops at the start timeout.
+	_, migrated, err = boot(map[string]string{"migrate-and-claim-transient": "1000000"})
+	if err == nil || !strings.Contains(err.Error(), "TOKAMAK_LITE_START_TIMEOUT") || migrated {
+		t.Fatalf("persistent failure: %v, migrated %v", err, migrated)
+	}
+	// Unclaimed (after a transient failure), and claimed by this keyring:
+	// claimed, then bootstrap carries on.
 	for name, files := range map[string]map[string]string{
-		"none":         {"install": "initialized"},
-		"not migrated": {"install": "initialized", "check-keyring-fails": ""},
+		"unclaimed": {"migrate-and-claim-transient": "1"},
+		"ours":      {"keyring": sec.Fingerprint()},
 	} {
-		steps, err = boot(files)
-		if err != nil || !strings.HasPrefix(order(steps), "install-status,check-keyring,migrate,claim-keyring,") {
-			t.Fatalf("%s: %v, steps %v", name, err, steps)
+		steps, migrated, err = boot(files)
+		if err != nil || !migrated || !strings.Contains(order(steps), "migrate-and-claim,seed-service-token") {
+			t.Fatalf("%s: %v, migrated %v, steps %v", name, err, migrated, steps)
+		}
+		if strings.Contains(order(steps), "install-status") || strings.Contains(order(steps), "check-keyring") {
+			t.Fatalf("%s: no separate preflight is run: %v", name, steps)
 		}
 	}
-	// A fresh database: no check, straight to migrate and claim.
-	steps, err = boot(nil)
-	if err != nil || !strings.HasPrefix(order(steps), "install-status,migrate,claim-keyring,") {
-		t.Fatalf("fresh: %v, steps %v", err, steps)
+	if claimed, _ := os.ReadFile(filepath.Join(bin, "keyring")); string(claimed) != sec.Fingerprint() {
+		t.Fatal("the database must be claimed for this keyring")
+	}
+	// An answer outside the contract is an error.
+	_, _, err = boot(map[string]string{"keyring": "force-answer-maybe"})
+	if err == nil || !strings.Contains(err.Error(), "unexpected answer") {
+		t.Fatalf("unexpected answer: %v", err)
+	}
+}
+
+func TestStaticBranchesAcceptOnlyReads(t *testing.T) {
+	h, proxied := site(t)
+	for _, path := range []string{"/auth/callback", "/auth/reset-password", "/docs/getting-started/introduction", "/docs", "/assets/main-AbCdEf123.js", "/", "/analytics", "/index.html"} {
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+			if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD" {
+				t.Errorf("%s %s: %d", method, path, rec.Code)
+			}
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, path, nil))
+		if rec.Code == http.StatusMethodNotAllowed {
+			t.Errorf("HEAD %s refused", path)
+		}
+	}
+	// API paths keep every method.
+	before := len(*proxied)
+	for _, path := range []string{"/v1/chat/completions", "/auth/password/login", "/api/auth/me"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		if rec.Body.String() != "API" {
+			t.Errorf("POST %s: %d %q", path, rec.Code, rec.Body.String())
+		}
+	}
+	if len(*proxied) != before+3 {
+		t.Fatal("API POSTs must reach the gateway")
+	}
+}
+
+func TestUserCommandRefusesAnAbsentClaimTable(t *testing.T) {
+	bin := fakeAuthLocalUser(t)
+	cfg := testConfig(t, map[string]string{"TOKAMAK_LITE_BIN_DIR": bin})
+	sec := testSecrets(t, cfg)
+	_ = os.WriteFile(filepath.Join(bin, "check-keyring-absent"), nil, 0o600)
+	err := RunUserCommand(context.Background(), cfg, sec, []string{"set-password", "--email", "a@example.com"}, "a long password", nil, io.Discard, io.Discard)
+	calls, _ := os.ReadFile(filepath.Join(bin, "calls.log"))
+	if err == nil || !strings.Contains(err.Error(), "not been claimed") || strings.Contains(string(calls), "set-password") {
+		t.Fatalf("absent: %v, calls %q", err, calls)
 	}
 }

@@ -743,7 +743,10 @@ func TestLocalBootstrapResumeRevalidatesTheTarget(t *testing.T) {
 	t.Run("password replaced", func(t *testing.T) {
 		store, uid := interrupted(t)
 		h, _ := localpassword.Hash("operator replaced it")
-		if _, _, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "ann@example.com", Hash: h}); err != nil {
+		// set-password itself refuses this while bootstrap is pending
+		// (TestLocalPasswordResetWaitsForPendingBootstrap); a replacement
+		// made outside it is still caught by the fingerprint on resume.
+		if _, err := store.db.ExecContext(ctx, `UPDATE local_credentials SET password_hash = $2 WHERE user_id = $1`, uid, h); err != nil {
 			t.Fatal(err)
 		}
 		refused(t, store, uid)
@@ -1211,5 +1214,87 @@ func TestLocalBootstrapResumeRefusesLostVerification(t *testing.T) {
 	}
 	if res, err := store.BootstrapLocalAdmin(ctx, bootstrapInput(t, store, "ann@example.com", "bootstrap password value")); err != nil || !res.Resumed || !isPlatformOwner(t, store, ext.ID) {
 		t.Fatalf("resume after re-verification: %+v %v", res, err)
+	}
+}
+
+// While a bootstrap is pending, set-password will not replace the password
+// it recorded (the resume would then be refused forever); the bootstrap
+// resumes with no password at all, after which the reset works.
+func TestLocalPasswordResetWaitsForPendingBootstrap(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	first := bootstrapInput(t, store, "ann@example.com", "bootstrap password value")
+	setBootstrapFailpoint(t, "after-account")
+	if _, err := store.BootstrapLocalAdmin(ctx, first); !errors.Is(err, errBootstrapInterrupted) {
+		t.Fatalf("interrupted run: %v", err)
+	}
+	bootstrapFailpoint = nil
+
+	h2, _ := localpassword.Hash("operator reset value")
+	_, _, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "ann@example.com", Hash: h2})
+	if !errors.Is(err, ErrBootstrapPendingForAccount) || !strings.Contains(err.Error(), "bootstrap-admin --email ann@example.com") {
+		t.Fatalf("a reset of the pending bootstrap's account is refused with guidance: %v", err)
+	}
+	cred, _, _ := store.LocalCredentialByEmail(ctx, "ann@example.com")
+	if cred.Hash != first.Hash {
+		t.Fatal("the recorded password is untouched")
+	}
+	// --if-missing writes nothing, so it is not in the way.
+	if _, outcome, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "ann@example.com", Hash: h2, OnlyIfMissing: true}); err != nil || outcome != LocalPasswordUnchanged {
+		t.Fatalf("if-missing on the pending account: %v %v", outcome, err)
+	}
+
+	resume := bootstrapInput(t, store, "ann@example.com", "unused")
+	resume.Hash = ""
+	res, err := store.BootstrapLocalAdmin(ctx, resume)
+	if err != nil || !res.Resumed {
+		t.Fatalf("resume without a password: %+v %v", res, err)
+	}
+	if _, outcome, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "ann@example.com", Hash: h2}); err != nil || outcome != LocalPasswordUpdated {
+		t.Fatalf("after completion the reset works: %v %v", outcome, err)
+	}
+}
+
+// Without a pending record, bootstrap needs a password and writes nothing
+// without one.
+func TestLocalBootstrapWithoutPasswordNeedsAPendingRecord(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	in := bootstrapInput(t, store, "ann@example.com", "unused")
+	in.Hash = ""
+	if _, err := store.BootstrapLocalAdmin(ctx, in); !errors.Is(err, ErrBootstrapNeedsPassword) {
+		t.Fatalf("no record and no password: %v", err)
+	}
+	var users int
+	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil || users != 0 {
+		t.Fatalf("nothing is created: %d %v", users, err)
+	}
+	if email, _, _ := bootstrapState(t, store); email != "" {
+		t.Fatal("nothing is recorded")
+	}
+}
+
+// A string that only starts with "$argon2id$" is never stored: set-password
+// and a fresh bootstrap refuse it before any write.
+func TestLocalPasswordRefusesMalformedHashes(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	good, _ := localpassword.Hash("a password value")
+	for _, bad := range []string{"$argon2id$", "$argon2id$garbage", good + " ", strings.Replace(good, "v=19", "v=16", 1)} {
+		if _, _, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "ann@example.com", Hash: bad, CreateIfMissing: true}); !errors.Is(err, ErrInvalidCredential) || !errors.Is(err, localpassword.ErrMalformedHash) {
+			t.Errorf("set-password %q: %v", bad, err)
+		}
+		in := bootstrapInput(t, store, "owner@example.com", "unused")
+		in.Hash = bad
+		if _, err := store.BootstrapLocalAdmin(ctx, in); !errors.Is(err, ErrInvalidCredential) || !errors.Is(err, localpassword.ErrMalformedHash) {
+			t.Errorf("bootstrap %q: %v", bad, err)
+		}
+	}
+	var users, creds int
+	if err := store.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM local_credentials)`).Scan(&users, &creds); err != nil || users != 0 || creds != 0 {
+		t.Fatalf("nothing is written: users=%d creds=%d %v", users, creds, err)
+	}
+	if email, _, _ := bootstrapState(t, store); email != "" {
+		t.Fatal("no bootstrap record")
 	}
 }

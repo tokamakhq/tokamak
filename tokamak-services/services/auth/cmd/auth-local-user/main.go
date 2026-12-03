@@ -9,6 +9,7 @@
 //	auth-local-user install-status
 //	auth-local-user claim-keyring --fingerprint F
 //	auth-local-user check-keyring --fingerprint F
+//	auth-local-user migrate-and-claim --fingerprint F
 //	auth-local-user seed-service-token --name tokamak-core --scopes provider:read,provider:write
 //
 // seed-service-token registers the token core presents to auth
@@ -34,8 +35,10 @@
 // the bootstrap is marked complete. Once complete it does nothing at all,
 // even if every local account was later removed, so a first owner an
 // operator has removed is never recreated on restart. An interrupted run is
-// resumed only for the same address, keeping the password it set. It refuses
-// an address that already has a local password it did not set.
+// resumed only for the same address, keeping the password it set and reading
+// none. While it is pending, set-password will not replace that account's
+// password. It refuses an address that already has a local password it did
+// not set.
 //
 // bootstrap-status prints exactly one line, "complete", "pending <email>" or
 // "none", and exits 0, so the installer can decide whether and for which
@@ -47,8 +50,12 @@
 //
 // claim-keyring --fingerprint F binds the database to the launcher keyring F
 // once (local_install) and prints "claimed" or "mismatch", exit 0.
-// check-keyring --fingerprint F only reads it and prints "match", "mismatch"
-// or "none", exit 0.
+// check-keyring --fingerprint F only reads it and prints "match", "mismatch",
+// "none" or "absent" (no local_install table yet), exit 0.
+//
+// migrate-and-claim --fingerprint F migrates and claims in one process under
+// a session advisory lock; it prints "mismatch" WITHOUT migrating when another
+// fingerprint already holds the claim, otherwise "claimed"; exit 0.
 //
 // It reads the auth database settings the service reads:
 // TOKAMAK_AUTH_DB_DSN, TOKAMAK_AUTH_DB_SCHEMA and
@@ -93,6 +100,7 @@ func usage() error {
   auth-local-user install-status
   auth-local-user claim-keyring --fingerprint F
   auth-local-user check-keyring --fingerprint F
+  auth-local-user migrate-and-claim --fingerprint F
   auth-local-user seed-service-token --name NAME [--audience tokamak-auth] [--scopes a,b] [--ttl 8760h]
 
 set-password flags:
@@ -104,8 +112,11 @@ set-password flags:
 bootstrap-admin creates the deployment's first administrator (account,
 password, approval, platform Owner) exactly once. After it has completed it
 does nothing at all, even if that account was later removed. An interrupted
-run is completed by the next run for the SAME address; another address is
-refused. An address that already has a local password is refused.
+run is completed by the next run for the SAME address, which reads no
+password (the one the interrupted run set is kept); another address is
+refused. An address that already has a local password is refused. While a
+bootstrap is pending, set-password refuses to replace that account's
+password: finish bootstrap first.
 
 bootstrap-status prints exactly one line and exits 0: "complete",
 "pending EMAIL" (an interrupted bootstrap-admin that only EMAIL can resume)
@@ -124,9 +135,15 @@ It prints exactly one line and exits 0: "claimed" when the claim now holds F
 fingerprint holds it. It runs after migrate and needs only the DSN/schema.
 
 check-keyring --fingerprint F only reads the claim and prints exactly one
-line, exit 0: "match" (the claim holds F), "mismatch" (another fingerprint)
-or "none" (unclaimed). It never writes; it fails if the schema is not
-migrated. DSN/schema only.
+line, exit 0: "match" (the claim holds F), "mismatch" (another fingerprint),
+"none" (unclaimed) or "absent" (no local_install table: no schema, or not
+migrated yet). It never writes. DSN/schema only.
+
+migrate-and-claim --fingerprint F holds a session advisory lock for the
+schema, then: if another fingerprint already holds the claim it prints
+"mismatch" and migrates NOTHING; otherwise it runs the auth migrations,
+claims the database for F if unclaimed and prints "claimed". Exit 0 either
+way. DSN/schema only.
 
 Passwords are read from TOKAMAK_LOCAL_USER_PASSWORD, else the first line of stdin.
 
@@ -212,6 +229,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return nil
 	case "set-password":
 		return setPassword(ctx, args[1:], dsn, schema, stdin, stdout)
+	case "migrate-and-claim":
+		return migrateAndClaimCmd(ctx, args[1:], dsn, schema, stdout)
 	case "check-keyring":
 		return checkKeyringCmd(ctx, args[1:], dsn, schema, stdout)
 	case "claim-keyring":
@@ -328,24 +347,37 @@ func bootstrapAdmin(ctx context.Context, args []string, dsn, schema string, stdi
 	if err != nil {
 		return err
 	}
-	// Fast path, so a completed deployment needs no password. The store
-	// rechecks under the exclusive deployment lock.
-	if done, completed, err := store.LocalBootstrapCompleted(ctx); err != nil {
+	// The state decides whether a password is needed, before any is read:
+	// complete is a no-op, pending resumes with the credential that bootstrap
+	// recorded (no password read; the store verifies the recorded address,
+	// user and credential fingerprint under its exclusive lock), and only
+	// none provisions with a new password. The store rechecks the state
+	// under the lock; a run that read none but finds a pending record
+	// resumes it and ignores the password.
+	state, recorded, err := store.LocalBootstrapStatus(ctx)
+	if err != nil {
 		return err
-	} else if completed {
-		fmt.Fprintf(stdout, bootstrapAlreadyDone+"\n", done)
+	}
+	hash := ""
+	switch state {
+	case authpostgres.BootstrapStateComplete:
+		fmt.Fprintf(stdout, bootstrapAlreadyDone+"\n", recorded)
 		return nil
-	}
-	password, err := readPassword(stdin)
-	if err != nil {
-		return err
-	}
-	if err := passwordauth.ValidatePassword(password); err != nil {
-		return fmt.Errorf("password: %w", err)
-	}
-	hash, err := localpassword.Hash(password)
-	if err != nil {
-		return err
+	case authpostgres.BootstrapStatePending:
+		if recorded != email {
+			return fmt.Errorf("%w: %s (bootstrap only resumes that address)", authpostgres.ErrBootstrapPendingOther, recorded)
+		}
+	default:
+		password, err := readPassword(stdin)
+		if err != nil {
+			return err
+		}
+		if err := passwordauth.ValidatePassword(password); err != nil {
+			return fmt.Errorf("password: %w", err)
+		}
+		if hash, err = localpassword.Hash(password); err != nil {
+			return err
+		}
 	}
 	invites := application.NewInviteService(store)
 	res, err := store.BootstrapLocalAdmin(ctx, authpostgres.BootstrapAdminInput{
@@ -364,7 +396,7 @@ func bootstrapAdmin(ctx context.Context, args []string, dsn, schema string, stdi
 	case res.Created:
 		fmt.Fprintf(stdout, "bootstrapped first administrator %s (user %d, platform owner)\n", email, res.User.ID)
 	case res.Resumed:
-		fmt.Fprintf(stdout, "completed the interrupted bootstrap for %s (user %d, platform owner); the password it set was kept and the one supplied now was not used\n", email, res.User.ID)
+		fmt.Fprintf(stdout, "completed the interrupted bootstrap for %s (user %d, platform owner); the password it set was kept\n", email, res.User.ID)
 	default:
 		fmt.Fprintf(stdout, "bootstrapped first administrator %s on the existing account (user %d, platform owner)\n", email, res.User.ID)
 	}

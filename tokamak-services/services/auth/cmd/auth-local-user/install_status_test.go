@@ -118,8 +118,8 @@ func TestClaimKeyringCommand(t *testing.T) {
 	if _, err := runCLI("claim-keyring", "--fingerprint", "kr-1"); err == nil || !strings.Contains(err.Error(), "migrate") {
 		t.Fatalf("before migrate the claim is refused: %v", err)
 	}
-	if _, err := runCLI("check-keyring", "--fingerprint", "kr-1"); err == nil || !strings.Contains(err.Error(), "migrate") {
-		t.Fatalf("before migrate the check fails: %v", err)
+	if got, err := runCLI("check-keyring", "--fingerprint", "kr-1"); err != nil || got != "absent\n" {
+		t.Fatalf("before migrate the check reports absent: %q %v", got, err)
 	}
 	if _, err := runCLI("migrate"); err != nil {
 		t.Fatal(err)

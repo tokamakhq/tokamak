@@ -659,3 +659,37 @@ func TestReadCappedRefusesShortRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "abc", string(b))
 }
+
+func TestNewLocalRejectsInvalidPrefix(t *testing.T) {
+	for _, prefix := range []string{".staging", "/.staging/", ".staging/x", "a/../b", "..", "a//b", "a/./b", `a\b`} {
+		dir := filepath.Join(t.TempDir(), "root")
+		_, err := NewLocal(dir, prefix)
+		require.ErrorIs(t, err, ErrInvalidKey, prefix)
+		_, statErr := os.Stat(dir)
+		require.True(t, os.IsNotExist(statErr), "%q: nothing may be created or claimed", prefix)
+	}
+	// Empty and ordinary prefixes (slashes trimmed) are accepted.
+	for _, prefix := range []string{"", "/", "captures", "/captures/", "tenant/captures"} {
+		s, err := NewLocal(t.TempDir(), prefix)
+		require.NoError(t, err, prefix)
+		require.NoError(t, s.Close())
+	}
+}
+
+func TestNewLocalRejectsOverlongPrefixComponent(t *testing.T) {
+	long := strings.Repeat("a", 256)
+	for _, prefix := range []string{long, "captures/" + long, long + "/captures", strings.Repeat("é", 128)} {
+		dir := filepath.Join(t.TempDir(), "root")
+		_, err := NewLocal(dir, prefix)
+		require.ErrorIs(t, err, ErrInvalidKey, len(prefix))
+		_, statErr := os.Stat(dir)
+		require.True(t, os.IsNotExist(statErr), "nothing may be created or claimed")
+	}
+	// Exactly 255 bytes is accepted.
+	s, err := NewLocal(t.TempDir(), strings.Repeat("a", 255))
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+	// The same limit applies to object keys.
+	s = newLocal(t)
+	require.ErrorIs(t, s.Put(context.Background(), "captures/"+long, []byte("x"), "", ""), ErrInvalidKey)
+}

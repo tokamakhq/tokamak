@@ -66,17 +66,21 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 		}
 		return nil
 	}
-	// A database that already carries another keyring's claim is refused
-	// before migrating, so this image's pending migrations never touch it.
-	if err := s.checkKeyringBeforeMigrating(ctx, timedOut); err != nil {
-		return err
-	}
+	// Migration and the keyring claim are one auth-local-user process under
+	// one database advisory lock: a database already claimed by another
+	// keyring answers `mismatch` before anything is migrated, and an
+	// unclaimed one is migrated and claimed for this keyring (a SHA-256
+	// fingerprint, never the secrets) with no window between the two. Only
+	// a failed run (non-zero exit: the database not up yet, a lost
+	// connection) is retried; an answer is final.
+	var status string
 	for attempt := 1; ; attempt++ {
-		err := s.localUser(ctx, nil, nil, "migrate")
+		out, err := s.localUserOutput(ctx, nil, "migrate-and-claim", "--fingerprint", s.sec.Fingerprint())
 		if err == nil {
+			status = strings.TrimSpace(out)
 			break
 		}
-		if terr := timedOut("auth schema migration", err); terr != nil {
+		if terr := timedOut("migrating and claiming the database", err); terr != nil {
 			return terr
 		}
 		if attempt == 1 {
@@ -84,28 +88,16 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			return timedOut("auth schema migration", err)
+			return timedOut("migrating and claiming the database", err)
 		case <-time.After(dbRetryInterval):
 		}
 	}
-	// The secrets lock covers launchers sharing a data volume, not launchers
-	// sharing only the database. The database records which keyring it
-	// belongs to (a SHA-256 fingerprint, never the secrets): the first
-	// launcher claims it, and a launcher holding any other keyring is
-	// refused before it writes anything encrypted.
-	out, err := s.localUserOutput(ctx, nil, "claim-keyring", "--fingerprint", s.sec.Fingerprint())
-	if err != nil {
-		if terr := timedOut("claiming the database for this keyring", err); terr != nil {
-			return terr
-		}
-		return fmt.Errorf("claim the database for this keyring: %w", err)
-	}
-	switch status := strings.TrimSpace(out); status {
+	switch status {
 	case "claimed":
 	case "mismatch":
-		return fmt.Errorf("the database belongs to a different set of secrets than %s (and any TOKAMAK_LITE_* secrets) provide: another Tokamak Lite install uses this database, or its secrets were lost or changed. Restore the lite.env (and external secrets) that belong to this database, or point this install at its own database", s.cfg.SecretsPath())
+		return fmt.Errorf("the database belongs to a different set of secrets than %s (and any TOKAMAK_LITE_* secrets) provide: another Tokamak Lite install uses this database, or its secrets were lost or changed. Nothing was migrated. Restore the lite.env (and external secrets) that belong to this database, or point this install at its own database", s.cfg.SecretsPath())
 	default:
-		return fmt.Errorf("claim the database for this keyring: unexpected answer %q from auth-local-user claim-keyring", status)
+		return fmt.Errorf("migrate and claim the database: unexpected answer %q from auth-local-user migrate-and-claim", status)
 	}
 	if err := s.localUser(ctx, map[string]string{"TOKAMAK_LOCAL_SERVICE_TOKEN": s.sec.ServiceToken}, nil,
 		"seed-service-token", "--name", "tokamak-core", "--audience", "tokamak-auth",
@@ -165,54 +157,17 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 	return nil
 }
 
-// checkKeyringBeforeMigrating waits for the database, asks install-status
-// and, for an initialized database, runs the read-only check-keyring:
-// `mismatch` refuses; `match` and `none` continue; a check-keyring failure
-// (an older schema without the claim table, migrated below) continues. The
-// atomic claim-keyring after migrate stays the authoritative step.
-func (s *Supervisor) checkKeyringBeforeMigrating(ctx context.Context, timedOut func(string, error) error) error {
-	var status string
-	for attempt := 1; ; attempt++ {
-		out, err := s.localUserOutput(ctx, nil, "install-status")
-		if err == nil {
-			status = strings.TrimSpace(out)
-			break
-		}
-		if terr := timedOut("checking the database", err); terr != nil {
-			return terr
-		}
-		if attempt == 1 {
-			s.logger.Printf("waiting for the database: %v", err)
-		}
-		select {
-		case <-ctx.Done():
-			return timedOut("checking the database", err)
-		case <-time.After(dbRetryInterval):
-		}
-	}
-	switch status {
-	case "fresh":
-		return nil
-	case "initialized":
-	default:
-		return fmt.Errorf("check the database: unexpected answer %q from auth-local-user install-status", status)
-	}
-	out, err := s.localUserOutput(ctx, nil, "check-keyring", "--fingerprint", s.sec.Fingerprint())
-	if err != nil {
-		if terr := timedOut("checking the database's keyring", err); terr != nil {
-			return terr
-		}
-		return nil // not migrated to the claim table yet: claimed after migrate
-	}
-	switch answer := strings.TrimSpace(out); answer {
-	case "match", "none":
-		return nil
-	case "mismatch":
-		return fmt.Errorf("the database belongs to a different set of secrets than %s (and any TOKAMAK_LITE_* secrets) provide: another Tokamak Lite install uses this database, or its secrets were lost or changed. Nothing was migrated. Restore the lite.env (and external secrets) that belong to this database, or point this install at its own database", s.cfg.SecretsPath())
-	default:
-		return fmt.Errorf("check the database's keyring: unexpected answer %q from auth-local-user check-keyring", answer)
-	}
+// commandError is a failed auth-local-user run, keeping its output apart.
+type commandError struct {
+	err            error
+	stdout, stderr string
 }
+
+func (e *commandError) Error() string {
+	return fmt.Sprintf("%v: %s", e.err, strings.TrimSpace(e.stdout+e.stderr))
+}
+
+func (e *commandError) Unwrap() error { return e.err }
 
 // localUser runs the auth-local-user command with the auth database settings.
 // ctx bounds it: on expiry the process is killed.
@@ -249,8 +204,7 @@ func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	if err != nil {
-		combined := bytes.TrimSpace(append(append([]byte{}, stdout.Bytes()...), stderr.Bytes()...))
-		return "", fmt.Errorf("%w: %s", err, combined)
+		return "", &commandError{err: err, stdout: stdout.String(), stderr: stderr.String()}
 	}
 	if logger != nil {
 		for _, b := range [][]byte{stdout.Bytes(), stderr.Bytes()} {
@@ -266,7 +220,8 @@ func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io
 
 // VerifyKeyring checks, without claiming anything, that the database
 // belongs to sec: `auth-local-user check-keyring --fingerprint F` prints
-// `match`, `mismatch` or `none` (no claim yet). Only `match` passes.
+// `match`, `mismatch`, `none` (no claim yet) or `absent` (no claim table
+// yet). Only `match` passes.
 func VerifyKeyring(ctx context.Context, cfg Config, sec Secrets) error {
 	out, err := runAuthLocalUser(ctx, cfg.BinDir, LocalUserEnviron(cfg, sec, os.Environ(), nil), nil, nil,
 		"check-keyring", "--fingerprint", sec.Fingerprint())
@@ -278,7 +233,8 @@ func VerifyKeyring(ctx context.Context, cfg Config, sec Secrets) error {
 		return nil
 	case "mismatch":
 		return fmt.Errorf("the database belongs to a different set of secrets than %s (and any TOKAMAK_LITE_* secrets) provide; refusing to change accounts in it", cfg.SecretsPath())
-	case "none":
+	case "none", "absent":
+		// none: migrated but unclaimed; absent: no claim table yet.
 		return errors.New("the database has not been claimed by a Tokamak Lite install yet; start Tokamak Lite once, then retry")
 	default:
 		return fmt.Errorf("check that the database belongs to this install: unexpected answer %q from auth-local-user check-keyring", status)

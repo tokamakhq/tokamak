@@ -1,6 +1,9 @@
 package infrastructure
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -55,7 +58,8 @@ func ProvideCaptureService(cfg *config.Config, coreDB *gorm.DB, orgs *organizati
 			l.Warn().Err(err).Msg("capture pool could not be opened; using the core pool")
 		}
 	}
-	platform := capturePlatformStore(cfg, l)
+	repo := capturerepo.New(db)
+	platform := capturePlatformStore(cfg, repo, l)
 	var cipher capture.Cipher
 	if cfg.ClaudePoolTokenEncryptionKey != "" {
 		c, err := claudepoolinfra.NewCipher(claudepoolinfra.KeyConfig{
@@ -68,7 +72,14 @@ func ProvideCaptureService(cfg *config.Config, coreDB *gorm.DB, orgs *organizati
 			cipher = c
 		}
 	}
-	return capture.NewService(ccfg, capturerepo.New(db), orgs, capturestore.NewFactory(platform, cfg.CaptureDestinationAllowPrivateEndpoints), cipher, l)
+	return capture.NewService(ccfg, repo, orgs, capturestore.NewFactory(platform, cfg.CaptureDestinationAllowPrivateEndpoints), cipher, l)
+}
+
+// platformInventory answers whether existing capture rows depend on the
+// platform store (capturerepo.Repository).
+type platformInventory interface {
+	PlatformRecordsOutside(ctx context.Context, bucket string) (bool, error)
+	PlatformRowsExist(ctx context.Context) (bool, error)
 }
 
 // capturePlatformStore picks the platform store: the ARCHIVE_S3_* bucket when
@@ -76,11 +87,26 @@ func ProvideCaptureService(cfg *config.Config, coreDB *gorm.DB, orgs *organizati
 // Lite), else none. A set bucket is the operator's choice of S3: when its
 // configuration is incomplete or invalid there is NO platform store (an
 // error is logged), never a silent fall back to local disk.
-func capturePlatformStore(cfg *config.Config, l zerolog.Logger) capture.ObjectStore {
+//
+// Capture rows record the "platform" provider, not which backend received
+// the object, so switching the platform backend between local disk and S3
+// would point existing records, sessions, exports and blocks at a store that
+// never held them. A switch is therefore refused while such rows exist:
+// the platform store is left unset (rows fail to resolve with a clear
+// "platform capture bucket is not configured" instead of reading the wrong
+// store), and the error names what to do. The evidence:
+//   - choosing local disk: a platform record whose bucket is not "local"
+//     (written to S3), or any platform row while the local directory has
+//     never been used by a store (no staging marker before this start);
+//   - choosing S3 while CAPTURE_LOCAL_STORAGE_PATH is still set and that
+//     directory has been used by a local store: any platform row (records
+//     carry the bucket, but sessions, exports and blocks do not, so they
+//     cannot be proven to be S3's).
+//
+// A plain S3 deployment (no local path) runs no query.
+func capturePlatformStore(cfg *config.Config, inv platformInventory, l zerolog.Logger) capture.ObjectStore {
+	localUsed := cfg.CaptureLocalStoragePath != "" && localStoreUsed(cfg.CaptureLocalStoragePath)
 	if strings.TrimSpace(cfg.ArchiveS3Bucket) != "" {
-		if cfg.CaptureLocalStoragePath != "" {
-			l.Warn().Msg("CAPTURE_LOCAL_STORAGE_PATH is ignored: the ARCHIVE_S3_* platform bucket is configured and takes precedence")
-		}
 		s, err := capturestore.New(capturestore.Config{Endpoint: cfg.ArchiveS3Endpoint, Region: cfg.ArchiveS3Region,
 			Bucket: cfg.ArchiveS3Bucket, Prefix: cfg.CaptureS3KeyPrefix, AccessKeyID: cfg.ArchiveS3AccessKeyID,
 			SecretKey: cfg.ArchiveS3SecretAccessKey, UsePathStyle: cfg.ArchiveS3UsePathStyle})
@@ -88,9 +114,31 @@ func capturePlatformStore(cfg *config.Config, l zerolog.Logger) capture.ObjectSt
 			l.Error().Err(err).Msg("capture platform bucket (ARCHIVE_S3_*) is misconfigured; no platform store, only organization buckets can be used")
 			return nil
 		}
+		if localUsed {
+			if conflict, err := switchConflict(inv, func(ctx context.Context) (bool, error) { return inv.PlatformRowsExist(ctx) }); conflict || err != nil {
+				l.Error().Err(err).Str("path", cfg.CaptureLocalStoragePath).Msg("capture platform store NOT started: ARCHIVE_S3_BUCKET is set, but the CAPTURE_LOCAL_STORAGE_PATH directory holds a previous local platform store and capture rows still depend on the platform store; switching to S3 would point them at objects the bucket never received. Copy the local objects into the bucket under the same keys and unset CAPTURE_LOCAL_STORAGE_PATH, or unset ARCHIVE_S3_BUCKET to keep local storage")
+				return nil
+			}
+		}
+		if cfg.CaptureLocalStoragePath != "" {
+			l.Warn().Msg("CAPTURE_LOCAL_STORAGE_PATH is ignored: the ARCHIVE_S3_* platform bucket is configured and takes precedence")
+		}
 		return s
 	}
 	if cfg.CaptureLocalStoragePath != "" {
+		conflict, err := switchConflict(inv, func(ctx context.Context) (bool, error) {
+			if outside, err := inv.PlatformRecordsOutside(ctx, capturestore.LocalBucket); err != nil || outside {
+				return outside, err
+			}
+			if localUsed {
+				return false, nil
+			}
+			return inv.PlatformRowsExist(ctx)
+		})
+		if conflict || err != nil {
+			l.Error().Err(err).Str("path", cfg.CaptureLocalStoragePath).Msg("capture platform store NOT started: capture rows depend on a platform store this local directory never held (an S3 platform bucket); switching to local disk would point them at missing files. Restore ARCHIVE_S3_* or copy the objects into the directory under the same keys")
+			return nil
+		}
 		s, err := capturestore.NewLocal(cfg.CaptureLocalStoragePath, cfg.CaptureS3KeyPrefix)
 		if err != nil {
 			l.Error().Err(err).Msg("capture local storage unusable; only organization buckets can be used")
@@ -101,6 +149,27 @@ func capturePlatformStore(cfg *config.Config, l zerolog.Logger) capture.ObjectSt
 	}
 	l.Info().Msg("no platform capture store (ARCHIVE_S3_BUCKET and CAPTURE_LOCAL_STORAGE_PATH unset); organizations need their own destination")
 	return nil
+}
+
+// switchConflict runs check against the inventory with a bounded timeout. No
+// inventory (no database) means nothing can depend on the platform store.
+// An inventory error is reported as such; the caller then does not start the
+// store (fail closed).
+func switchConflict(inv platformInventory, check func(context.Context) (bool, error)) (bool, error) {
+	if inv == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return check(ctx)
+}
+
+// localStoreUsed reports whether a local capture store has ever been
+// initialized in dir: its staging marker exists. It does not create or
+// claim anything.
+func localStoreUsed(dir string) bool {
+	fi, err := os.Lstat(filepath.Join(dir, capturestore.StagingMarkerPath))
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // ProvideCaptureUploader is Stage 2 of the capture pipeline.

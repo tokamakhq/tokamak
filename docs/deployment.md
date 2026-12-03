@@ -179,21 +179,20 @@ generating any key, Lite waits for the database (up to `TOKAMAK_LITE_START_TIMEO
 (`auth-local-user install-status`). If the database already belongs to an install, Lite refuses to
 start and asks you to restore `lite.env` or supply every secret as its `TOKAMAK_LITE_*` variable.
 On every start Lite also binds the database to its secret set, identified by a SHA-256
-fingerprint of the secrets (never the secrets themselves). Before migrating, when the database
-already belongs to an install (`install-status` says `initialized`), it checks the existing claim
-read-only (`auth-local-user check-keyring`); a claim held by different secrets is refused there,
-before any migration runs. After migrating, `auth-local-user claim-keyring` claims an unclaimed
-database atomically and refuses a mismatch; only in that case (a database with no claim yet, or
-an older schema without the claim table, raced by another install) can migrations pending in the
-image have run before the refusal. A refused start never seeds tokens, creates accounts or starts
-the services. The secret set is therefore fixed for the life of the database: changing any
+fingerprint of the secrets (never the secrets themselves). The auth migrations and that claim are
+one step, `auth-local-user migrate-and-claim`, run in a single process under one PostgreSQL
+advisory lock: a database already claimed by different secrets answers `mismatch` before any
+migration runs and is left untouched; otherwise the migrations run and the claim is written, with
+no window for another install in between. Only a failed run (the database not up yet, a lost
+connection) is retried, until `TOKAMAK_LITE_START_TIMEOUT`; an answer is final. A refused start
+never seeds tokens, creates accounts or starts the services. The secret set is therefore fixed for the life of the database: changing any
 `TOKAMAK_LITE_*` secret is refused, not rotated. Every secret must be 32 to 512 visible ASCII
 characters (no spaces or control characters), and the service token must also be a Bearer token
 (letters, digits and `- . _ ~ + /`, optionally ending in `=`). Only an empty variable counts as not
 supplied; any other value, whitespace included, is validated as given. Invalid values are refused
 before `lite.env` is written or the database is claimed. The `tokamak-lite user` commands check the claim
-read-only (`auth-local-user check-keyring`) and refuse to change accounts in a database that is
-unclaimed or belongs to other secrets.
+read-only (`auth-local-user check-keyring`) and change accounts only on `match`, refusing a database that is
+unclaimed (`none`), not yet migrated (`absent`) or claimed by other secrets (`mismatch`).
 
 The first-administrator bootstrap runs whenever `TOKAMAK_LITE_ADMIN_EMAIL` is set. After the first
 start the password may be removed: auth's completion record lets the bootstrap succeed without it.

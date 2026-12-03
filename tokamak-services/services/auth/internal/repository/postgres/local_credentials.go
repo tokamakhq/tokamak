@@ -264,8 +264,13 @@ func (s *Store) SetLocalPassword(ctx context.Context, in LocalPasswordInput) (id
 
 func validLocalPasswordInput(in LocalPasswordInput) (string, error) {
 	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if email == "" || !strings.HasPrefix(in.Hash, "$argon2id$") {
+	if email == "" {
 		return "", ErrInvalidCredential
+	}
+	// A string that merely starts with "$argon2id$" passes the column's
+	// CHECK but would refuse every sign-in: store only a hash Verify can read.
+	if _, err := localpassword.ParseHash(in.Hash); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
 	return email, nil
 }
@@ -524,6 +529,24 @@ SELECT password_hash FROM local_credentials WHERE user_id = $1 FOR UPDATE`, user
 	// same transaction, so the sessions it issues and the sign-in response
 	// (both read users.email_verified) agree. A new local account is
 	// inserted verified already.
+	// The account a PENDING bootstrap is bound to keeps the credential that
+	// bootstrap recorded until bootstrap completes: replacing it would make
+	// the resume refuse (fingerprint mismatch) with no way forward. The
+	// caller holds the deployment lock (shared for set-password), and the
+	// pending row is only written under it exclusively, so this read is
+	// stable. Bootstrap's own provisioning never reaches here with a row.
+	if !in.bootstrap && hasCredential {
+		var pendingEmail string
+		switch err := tx.QueryRowContext(ctx, `
+SELECT email FROM local_bootstrap WHERE id = 1 AND state = 'pending' AND user_id = $1`, user.ID).Scan(&pendingEmail); {
+		case err == nil:
+			return identity.User{}, 0, fmt.Errorf("%w (%s); finish it first with `bootstrap-admin --email %s`, "+
+				"then reset the password", ErrBootstrapPendingForAccount, pendingEmail, pendingEmail)
+		case !errors.Is(err, sql.ErrNoRows):
+			return identity.User{}, 0, fmt.Errorf("check pending bootstrap: %w", err)
+		}
+	}
+
 	if !created && !user.EmailVerified {
 		if _, err := tx.ExecContext(ctx, `
 UPDATE users SET email_verified = true, updated_at = now() WHERE id = $1`, user.ID); err != nil {
@@ -580,6 +603,15 @@ type BootstrapAdminResult struct {
 	Resumed         bool
 	OwnerNewlyGiven bool
 }
+
+// ErrBootstrapNeedsPassword reports a bootstrap with no record to resume and
+// no password to provision a new one with.
+var ErrBootstrapNeedsPassword = errors.New("no bootstrap is pending: a password is required to start one")
+
+// ErrBootstrapPendingForAccount reports a password write to the account a
+// pending bootstrap is bound to: replacing its credential would make the
+// bootstrap unresumable (its fingerprint would no longer match).
+var ErrBootstrapPendingForAccount = errors.New("a pending first-administrator bootstrap is bound to this account's password")
 
 // ErrBootstrapPendingOther reports an interrupted bootstrap for a different
 // address. Bootstrap resumes only the identity it recorded.
@@ -670,9 +702,16 @@ func (s *Store) BootstrapLocalAdmin(ctx context.Context, in BootstrapAdminInput)
 	if s == nil {
 		return BootstrapAdminResult{}, ErrNoCredential
 	}
-	email, err := validLocalPasswordInput(LocalPasswordInput{Email: in.Email, Hash: in.Hash})
-	if err != nil {
-		return BootstrapAdminResult{}, err
+	// The hash is needed only to provision a NEW bootstrap; resuming a
+	// pending one uses the credential it recorded and needs none.
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	if email == "" {
+		return BootstrapAdminResult{}, ErrInvalidCredential
+	}
+	if in.Hash != "" {
+		if _, err := localpassword.ParseHash(in.Hash); err != nil {
+			return BootstrapAdminResult{}, fmt.Errorf("%w: %w", ErrInvalidCredential, err)
+		}
 	}
 	if in.Approve == nil {
 		return BootstrapAdminResult{}, errors.New("bootstrap admin: approval step is required")
@@ -702,6 +741,10 @@ func (s *Store) BootstrapLocalAdmin(ctx context.Context, in BootstrapAdminInput)
 SELECT email, user_id, credential_fingerprint, state FROM local_bootstrap WHERE id = 1`).Scan(&recEmail, &recUserID, &recFingerprint, &recState); {
 	case errors.Is(err, sql.ErrNoRows):
 		// 1. Provision the account and record the pending bootstrap together.
+		// Only this path needs a password.
+		if in.Hash == "" {
+			return BootstrapAdminResult{}, ErrBootstrapNeedsPassword
+		}
 		user, outcome, fingerprint, err := s.provisionBootstrapAccount(ctx, conn, email, in)
 		if err != nil {
 			return BootstrapAdminResult{}, err

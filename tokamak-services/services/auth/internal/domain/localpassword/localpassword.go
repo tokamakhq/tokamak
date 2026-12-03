@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -93,51 +94,85 @@ func encode(memory, iterations uint32, threads uint8, salt, key []byte) string {
 		argon2.Version, memory, iterations, threads, b64.EncodeToString(salt), b64.EncodeToString(key))
 }
 
-// Verify reports whether password matches the stored PHC string. The
-// comparison is constant-time; a malformed hash returns ErrMalformedHash.
-func Verify(stored, password string) (bool, error) {
+// PHC is a parsed argon2id PHC string.
+type PHC struct {
+	Memory     uint32 // KiB
+	Iterations uint32
+	Threads    uint8
+	Salt       []byte
+	Key        []byte
+}
+
+// ParseHash parses and validates an argon2id PHC string exactly as Verify
+// reads it: the version, bounded parameters, salt and key lengths, and the
+// canonical encoding (the string must re-encode to itself, so no trailing or
+// non-canonical text is accepted). Anything else is ErrMalformedHash. Call it
+// before storing a hash: a string that only starts with "$argon2id$" would be
+// stored and then refuse every sign-in.
+func ParseHash(stored string) (PHC, error) {
 	parts := strings.Split(stored, "$")
 	// "", "argon2id", "v=19", "m=..,t=..,p=..", salt, key
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
-		return false, ErrMalformedHash
+		return PHC{}, ErrMalformedHash
 	}
 	var version int
 	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
-		return false, ErrMalformedHash
+		return PHC{}, ErrMalformedHash
 	}
-	var memory, iterations uint32
-	var threads uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &threads); err != nil {
-		return false, ErrMalformedHash
+	var h PHC
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &h.Memory, &h.Iterations, &h.Threads); err != nil {
+		return PHC{}, ErrMalformedHash
 	}
-	if memory == 0 || memory > maxMemoryKiB || iterations == 0 || iterations > maxTime || threads == 0 || threads > maxThreads {
-		return false, ErrMalformedHash
+	if h.Memory == 0 || h.Memory > maxMemoryKiB || h.Iterations == 0 || h.Iterations > maxTime || h.Threads == 0 || h.Threads > maxThreads {
+		return PHC{}, ErrMalformedHash
 	}
 	b64 := base64.RawStdEncoding
-	salt, err := b64.DecodeString(parts[4])
-	if err != nil || len(salt) < 8 {
-		return false, ErrMalformedHash
+	var err error
+	if h.Salt, err = b64.DecodeString(parts[4]); err != nil || len(h.Salt) < 8 {
+		return PHC{}, ErrMalformedHash
 	}
-	key, err := b64.DecodeString(parts[5])
-	if err != nil || len(key) < 16 || len(key) > 64 {
-		return false, ErrMalformedHash
+	if h.Key, err = b64.DecodeString(parts[5]); err != nil || len(h.Key) < 16 || len(h.Key) > 64 {
+		return PHC{}, ErrMalformedHash
 	}
-	got := argon2.IDKey([]byte(password), salt, iterations, memory, threads, uint32(len(key)))
-	return subtle.ConstantTimeCompare(got, key) == 1, nil
+	if encode(h.Memory, h.Iterations, h.Threads, h.Salt, h.Key) != stored {
+		return PHC{}, ErrMalformedHash
+	}
+	return h, nil
+}
+
+// Verify reports whether password matches the stored PHC string. The
+// comparison is constant-time; a malformed hash returns ErrMalformedHash.
+func Verify(stored, password string) (bool, error) {
+	h, err := ParseHash(stored)
+	if err != nil {
+		return false, err
+	}
+	got := argon2.IDKey([]byte(password), h.Salt, h.Iterations, h.Memory, h.Threads, uint32(len(h.Key)))
+	return subtle.ConstantTimeCompare(got, h.Key) == 1, nil
 }
 
 // dummyHash is verified against when an address has no credential, so an
-// unknown account costs the same time as a wrong password.
-var dummyHash = func() string {
-	h, err := Hash("tokamak-local-timing-equaliser")
-	if err != nil {
-		panic(err)
-	}
-	return h
-}()
+// unknown account costs the same time as a wrong password. It is computed on
+// first use, not at package initialisation, so a process that imports this
+// package but never verifies a local password does no argon2 work for it.
+var (
+	dummyOnce sync.Once
+	dummyHash string
+)
+
+func dummy() string {
+	dummyOnce.Do(func() {
+		h, err := Hash("tokamak-local-timing-equaliser")
+		if err != nil {
+			panic(err)
+		}
+		dummyHash = h
+	})
+	return dummyHash
+}
 
 // BurnTime spends one verification's worth of work. Call it on the paths
 // that would otherwise answer faster than a real check.
 func BurnTime(password string) {
-	_, _ = Verify(dummyHash, password)
+	_, _ = Verify(dummy(), password)
 }

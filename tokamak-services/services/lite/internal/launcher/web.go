@@ -194,21 +194,26 @@ func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/healthz" || p == "/readyz":
 		api.ServeHTTP(w, r)
 		return
-	case s.isSPAAuth(p):
-		h.serveIndex(w, r)
-		return
-	case isAPI(p):
+	case isAPI(p) && !s.isSPAAuth(p):
 		api.ServeHTTP(w, r)
 		return
-	case s.DocsRoot != "" && (p == "/docs" || strings.HasPrefix(p, "/docs/")):
-		h.serveDocs(w, r)
-		return
 	}
+	// Everything below is static content (SPA auth routes, docs, assets
+	// and the app index): reads only. http.ServeContent itself would
+	// answer any method.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	h.serveStatic(w, r)
+	switch {
+	case s.isSPAAuth(p):
+		h.serveIndex(w, r)
+	case s.DocsRoot != "" && (p == "/docs" || strings.HasPrefix(p, "/docs/")):
+		h.serveDocs(w, r)
+	default:
+		h.serveStatic(w, r)
+	}
 }
 
 // siteHandler is a Site with its directories opened.

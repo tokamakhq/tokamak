@@ -7,7 +7,7 @@
 //
 // The user command sets a local password (read from stdin, or from
 // TOKAMAK_LOCAL_USER_PASSWORD) for an existing or new account. Run it inside
-// the running container: docker exec -i tokamak-lite tokamak-lite user ...
+// the running container: docker compose -f infra/docker/tokamak/compose.lite.yml exec -T tokamak-lite tokamak-lite user ...
 package main
 
 import (
@@ -17,9 +17,7 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -45,16 +43,23 @@ func main() {
 	}
 }
 
-func load() (launcher.Config, launcher.Secrets, error) {
+// Shutdown budget. Everything fits in shutdownBudget, which is below the
+// Compose stop_grace_period (60s): HTTP draining may use at most httpDrain,
+// and the children get whatever remains (at least 15 seconds).
+const (
+	shutdownBudget = 40 * time.Second
+	httpDrain      = 25 * time.Second
+)
+
+// loadForUser reads the configuration and the already-initialized secrets
+// for the user command, which never generates secrets.
+func loadForUser() (launcher.Config, launcher.Secrets, error) {
 	cfg, err := launcher.LoadConfig(launcher.Getenv)
 	if err != nil {
 		return launcher.Config{}, launcher.Secrets{}, err
 	}
-	sec, err := launcher.LoadSecrets(cfg.SecretsPath(), launcher.Getenv)
-	if err != nil {
-		return launcher.Config{}, launcher.Secrets{}, err
-	}
-	return cfg, sec, nil
+	sec, err := launcher.ReadSecrets(cfg.SecretsPath(), launcher.Getenv)
+	return cfg, sec, err
 }
 
 // user forwards to auth-local-user with the auth database settings.
@@ -62,22 +67,17 @@ func user(args []string) error {
 	if len(args) == 0 || args[0] != "set-password" {
 		return errors.New("usage: tokamak-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")
 	}
-	cfg, sec, err := load()
+	cfg, sec, err := loadForUser()
 	if err != nil {
 		return err
 	}
-	extra := map[string]string{}
-	if v := os.Getenv("TOKAMAK_LOCAL_USER_PASSWORD"); v != "" {
-		extra["TOKAMAK_LOCAL_USER_PASSWORD"] = v
-	}
-	cmd := exec.Command(filepath.Join(cfg.BinDir, "auth-local-user"), args...)
-	cmd.Env = launcher.LocalUserEnviron(cfg, sec, os.Environ(), extra)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd.Run()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return launcher.RunUserCommand(ctx, cfg, sec, args, os.Getenv("TOKAMAK_LOCAL_USER_PASSWORD"), os.Stdin, os.Stdout, os.Stderr)
 }
 
 func run(logger *log.Logger) error {
-	cfg, sec, err := load()
+	cfg, err := launcher.LoadConfig(launcher.Getenv)
 	if err != nil {
 		return err
 	}
@@ -87,6 +87,16 @@ func run(logger *log.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// Keys are generated only for a database that is confirmed new: a lost
+	// lite.env in front of an existing database must not get fresh keys.
+	// LoadSecrets asks under its lock, only when it would generate.
+	sec, err := launcher.LoadSecrets(cfg.SecretsPath(), launcher.Getenv, func() error {
+		return launcher.RequireFreshInstall(ctx, cfg, logger)
+	})
+	if err != nil {
+		return err
+	}
+
 	sup := launcher.NewSupervisor(cfg, sec, logger, os.Stdout)
 	if err := sup.Bootstrap(ctx); err != nil {
 		return err
@@ -94,10 +104,18 @@ func run(logger *log.Logger) error {
 
 	// The front doors start before the services so a probe gets a clear
 	// "starting" answer rather than a refused connection.
-	api := launcher.NewGatewayProxy(fmt.Sprintf("http://127.0.0.1:%d", launcher.GatewayPort))
+	api := launcher.NewGatewayProxy(fmt.Sprintf("http://127.0.0.1:%d", launcher.GatewayPort), cfg.TrustedProxies)
+	web, err := launcher.WebSite(cfg.WebRoot, cfg.DocsRoot).Handler(api)
+	if err != nil {
+		return err
+	}
+	admin, err := launcher.AdminSite(cfg.AdminRoot).Handler(api)
+	if err != nil {
+		return err
+	}
 	servers := []*http.Server{
-		launcher.NewServer(cfg.WebPort, launcher.WebSite(cfg.WebRoot, cfg.DocsRoot).Handler(api)),
-		launcher.NewServer(cfg.AdminPort, launcher.AdminSite(cfg.AdminRoot).Handler(api)),
+		launcher.NewServer(cfg.WebPort, web),
+		launcher.NewServer(cfg.AdminPort, admin),
 	}
 	serveErr := make(chan error, len(servers))
 	for _, srv := range servers {
@@ -109,12 +127,13 @@ func run(logger *log.Logger) error {
 	}
 
 	defer func() {
-		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		deadline := time.Now().Add(shutdownBudget)
+		drain, cancel := context.WithDeadline(context.Background(), time.Now().Add(httpDrain))
 		defer cancel()
-		for _, srv := range servers {
-			_ = srv.Shutdown(shutdown)
-		}
-		sup.Stop(25 * time.Second)
+		// Both listeners drain together, and the children stop only after
+		// both are done (or the drain budget ran out).
+		launcher.ShutdownServers(drain, servers)
+		sup.Stop(deadline)
 		logger.Printf("stopped")
 	}()
 

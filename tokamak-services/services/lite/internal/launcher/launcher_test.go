@@ -3,6 +3,7 @@ package launcher
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,7 +31,7 @@ func testConfig(t *testing.T, extra map[string]string) Config {
 
 func testSecrets(t *testing.T, cfg Config) Secrets {
 	t.Helper()
-	s, err := LoadSecrets(cfg.SecretsPath(), env(nil))
+	s, err := loadSecretsFresh(cfg.SecretsPath(), env(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,6 @@ func TestConfigRefusals(t *testing.T) {
 		"same ports":         {"TOKAMAK_LITE_ADMIN_PORT": "8080"},
 		"internal port":      {"TOKAMAK_LITE_WEB_PORT": "18080"},
 		"prod over http":     {"TOKAMAK_ENVIRONMENT": "prod"},
-		"half an admin":      {"TOKAMAK_LITE_ADMIN_EMAIL": "a@example.com"},
 		"stag not supported": {"TOKAMAK_ENVIRONMENT": "stag"},
 	} {
 		m := map[string]string{}
@@ -99,11 +99,11 @@ func TestSecretsAreGeneratedOnceAndKept(t *testing.T) {
 		t.Fatalf("service token: %q", first.ServiceToken)
 	}
 	override := strings.Repeat("z", 40)
-	s, err := LoadSecrets(cfg.SecretsPath(), env(map[string]string{"TOKAMAK_LITE_JWT_SIGNING_SECRET": override}))
+	s, err := loadSecretsFresh(cfg.SecretsPath(), env(map[string]string{"TOKAMAK_LITE_JWT_SIGNING_SECRET": override}))
 	if err != nil || s.JWTSigningSecret != override {
 		t.Fatalf("an operator value wins: %v", err)
 	}
-	if _, err := LoadSecrets(filepath.Join(t.TempDir(), "x.env"), env(map[string]string{"TOKAMAK_LITE_MODEL_PROVIDER_SECRET": "short"})); err == nil {
+	if _, err := loadSecretsFresh(filepath.Join(t.TempDir(), "x.env"), env(map[string]string{"TOKAMAK_LITE_MODEL_PROVIDER_SECRET": "short"})); err == nil {
 		t.Fatal("a weak operator secret is refused")
 	}
 }
@@ -204,6 +204,15 @@ func TestEnvironmentsDoNotLeakAcrossServices(t *testing.T) {
 	}
 }
 
+// closeSite releases the site's opened directories before t's temporary
+// directories are removed (Windows cannot remove a directory held open).
+func closeSite(t *testing.T, h http.Handler) {
+	t.Helper()
+	if c, ok := h.(io.Closer); ok {
+		t.Cleanup(func() { _ = c.Close() })
+	}
+}
+
 func site(t *testing.T) (http.Handler, *[]string) {
 	t.Helper()
 	root, docs := t.TempDir(), t.TempDir()
@@ -223,7 +232,12 @@ func site(t *testing.T) (http.Handler, *[]string) {
 		proxied = append(proxied, r.URL.Path)
 		_, _ = w.Write([]byte("API"))
 	})
-	return WebSite(root, docs).Handler(api), &proxied
+	h, err := WebSite(root, docs).Handler(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeSite(t, h)
+	return h, &proxied
 }
 
 func TestSiteRouting(t *testing.T) {
@@ -273,7 +287,11 @@ func TestSiteRouting(t *testing.T) {
 func TestAdminSiteHasNoDocsAndAStrictPolicy(t *testing.T) {
 	root := t.TempDir()
 	_ = os.WriteFile(filepath.Join(root, "index.html"), []byte("CONSOLE"), 0o644)
-	h := AdminSite(root).Handler(http.NotFoundHandler())
+	h, err := AdminSite(root).Handler(http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeSite(t, h)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs/x", nil))
 	if rec.Body.String() != "CONSOLE" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
@@ -291,7 +309,7 @@ func TestProxyKeepsThePublicHostAndStreams(t *testing.T) {
 	defer upstream.Close()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "http://tokamak.example.com/v1/models", nil)
-	NewGatewayProxy(upstream.URL).ServeHTTP(rec, req)
+	NewGatewayProxy(upstream.URL, nil).ServeHTTP(rec, req)
 	if gotHost != "tokamak.example.com" || gotFwd != "tokamak.example.com" || rec.Body.String() != "data: 1\n\n" {
 		t.Fatalf("host %q fwd %q body %q", gotHost, gotFwd, rec.Body.String())
 	}

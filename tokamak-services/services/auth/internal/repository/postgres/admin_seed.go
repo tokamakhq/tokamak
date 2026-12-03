@@ -85,6 +85,46 @@ ORDER BY id`, email)
 	return granted, nil
 }
 
+// EnsurePlatformOwnerByUserID grants the platform/owner system role to
+// exactly one user, through the same audited RBAC write path the
+// SYSTEM_ADMIN_EMAIL seed uses. Unlike that seed it requires a DURABLE Owner
+// assignment: a platform Admin is not an Owner and still receives the grant,
+// and an Owner assignment with an expiry is made permanent (Assign upserts
+// the platform row with expires_at cleared), because the caller records a
+// permanent outcome on the strength of it. It reports whether an assignment
+// was written. The operator CLI (bootstrap-admin and
+// set-password --platform-owner) uses it, always with an ID resolved by the
+// provisioning store, never an email.
+func (s *Store) EnsurePlatformOwnerByUserID(ctx context.Context, userID int64) (bool, error) {
+	if s == nil {
+		return false, ErrNoCredential
+	}
+	if userID <= 0 {
+		return false, ErrInvalidCredential
+	}
+	roleID, err := s.systemRoleID(ctx, "platform", "owner")
+	if err != nil {
+		return false, err
+	}
+	principalID := strconv.FormatInt(userID, 10)
+	has, err := s.hasDurablePlatformRole(ctx, principalID, roleID)
+	if err != nil {
+		return false, err
+	}
+	if has {
+		return false, nil
+	}
+	if _, err := s.Assign(ctx, rbac.AssignInput{
+		PrincipalKind: rbac.PrincipalKindUser,
+		PrincipalID:   principalID,
+		RoleID:        roleID,
+		ScopeKind:     "platform",
+	}); err != nil {
+		return false, fmt.Errorf("assign platform owner to user %d: %w", userID, err)
+	}
+	return true, nil
+}
+
 // systemRoleID resolves a system role by (scope_kind, name). Catalog rows are
 // seeded by the schema; a missing role means the store predates the
 // seed, which is a deployment error worth surfacing loudly.
@@ -99,6 +139,25 @@ LIMIT 1`, scopeKind, name).Scan(&roleID)
 		return 0, fmt.Errorf("resolve system role %s/%s: %w", scopeKind, name, err)
 	}
 	return roleID, nil
+}
+
+// hasDurablePlatformRole reports whether the principal holds a platform-scope
+// assignment of exactly roleID with no expiry.
+func (s *Store) hasDurablePlatformRole(ctx context.Context, principalID string, roleID int64) (bool, error) {
+	var exists bool
+	err := s.db.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1 FROM rbac_assignments a
+  WHERE a.principal_kind = 'user'
+    AND a.principal_id = $1
+    AND a.scope_kind = 'platform'
+    AND a.role_id = $2
+    AND a.expires_at IS NULL
+)`, principalID, roleID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check existing platform role: %w", err)
+	}
+	return exists, nil
 }
 
 // hasPlatformOwnerOrAdmin reports whether the principal already holds a live

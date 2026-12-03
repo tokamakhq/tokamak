@@ -17,7 +17,7 @@ describe("billing_enabled", () => {
   beforeEach(() => {
     getAuthConfig.mockReset();
     fetchJsonWithAuth.mockReset();
-    useDeploymentStore.setState({ billingEnabled: null });
+    useDeploymentStore.setState({ billingEnabled: null, billingProbeFailed: false, billingProbeFailures: 0 });
   });
 
   it("reads an absent field as on and only an explicit false as off", () => {
@@ -27,20 +27,24 @@ describe("billing_enabled", () => {
     expect(billingEnabledOf({ billing_enabled: false })).toBe(false);
   });
 
-  it("resolves from the auth config; an older backend or a failed read keeps billing on", async () => {
+  it("resolves from the auth config; an older backend reads on, a failed read stays unknown", async () => {
     getAuthConfig.mockResolvedValueOnce({ auth_mode: "oauth" });
     await useDeploymentStore.getState().loadCapabilities();
     expect(useDeploymentStore.getState().billingEnabled).toBe(true);
 
-    useDeploymentStore.setState({ billingEnabled: null });
+    useDeploymentStore.setState({ billingEnabled: null, billingProbeFailed: false, billingProbeFailures: 0 });
     getAuthConfig.mockRejectedValueOnce(new Error("down"));
     await useDeploymentStore.getState().loadCapabilities();
-    expect(useDeploymentStore.getState().billingEnabled).toBe(true);
+    expect(useDeploymentStore.getState().billingEnabled).toBeNull();
+    expect(useDeploymentStore.getState().billingProbeFailed).toBe(true);
+    expect(billingKnownDisabled()).toBe(false);
 
-    useDeploymentStore.setState({ billingEnabled: null });
+    // The failure is not cached: the next read asks again and settles it.
     getAuthConfig.mockResolvedValueOnce({ auth_mode: "oauth", billing_enabled: false });
     await useDeploymentStore.getState().loadCapabilities();
+    expect(getAuthConfig).toHaveBeenCalledTimes(3);
     expect(billingKnownDisabled()).toBe(true);
+    expect(useDeploymentStore.getState().billingProbeFailed).toBe(false);
   });
 
   it("sends no billing ops request once billing is known to be absent", async () => {

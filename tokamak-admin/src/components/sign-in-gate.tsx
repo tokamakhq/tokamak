@@ -10,6 +10,7 @@ import {
   type IdentityProvider,
   type LoginMethod,
 } from "@/services/auth-config-service";
+import { usePasswordEmail, type PasswordEmailProbe } from "@/lib/password-email-probe";
 import { buildIdpAuthUrl, previewLogin } from "@/lib/oauth";
 import { PasswordAuthError, passwordLogin, startEmailCode, verifyEmailCode } from "@/services/password-auth-service";
 
@@ -22,7 +23,7 @@ const PROVIDER_LABEL: Record<IdentityProvider, string> = {
 type SignInOptions =
   | { kind: "loading" }
   | { kind: "preview" }
-  | { kind: "methods"; methods: LoginMethod[]; passwordEmail?: boolean };
+  | { kind: "methods"; methods: LoginMethod[] };
 
 type Gate = "checking" | "anonymous" | "refused" | "admitted";
 
@@ -107,7 +108,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setOptions(cfg.auth_mode === "preview_local"
           ? { kind: "preview" }
-          : { kind: "methods", methods: loginMethodsOf(cfg), passwordEmail: cfg.password_email !== false });
+          : { kind: "methods", methods: loginMethodsOf(cfg) });
       })
       .catch(() => {
         if (!cancelled) setOptions({ kind: "methods", methods: ["google"] });
@@ -116,6 +117,11 @@ export function SignInGate({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [needsOptions]);
+
+  // Whether password email works, read apart from the cached auth config
+  // whenever the sign-in options are needed. The reset pointer shows only for
+  // a confirmed yes; a failed read offers a Retry that asks again.
+  const { probe: emailProbe, retry: retryEmailProbe } = usePasswordEmail(needsOptions);
 
   async function previewSignIn() {
     setError(null);
@@ -257,6 +263,8 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
         <SignInChoices
           options={options}
+          emailProbe={emailProbe}
+          onRetryEmailProbe={retryEmailProbe}
           refused={gate === "refused"}
           busy={busy}
           email={email}
@@ -301,6 +309,8 @@ function SignInChoices({
   onSendCode,
   onCodeSubmit,
   onCancelCode,
+  emailProbe,
+  onRetryEmailProbe,
 }: {
   options: SignInOptions;
   refused: boolean;
@@ -319,6 +329,8 @@ function SignInChoices({
   onSendCode: () => void;
   onCodeSubmit: (e: FormEvent) => void;
   onCancelCode: () => void;
+  emailProbe: PasswordEmailProbe;
+  onRetryEmailProbe: () => void;
 }) {
   if (options.kind === "loading") {
     return (
@@ -438,9 +450,17 @@ function SignInChoices({
           )}
           {/* Without password email (no SMTP, e.g. Tokamak Lite) there is no
               self-service reset to point at; an administrator resets it. */}
-          {options.passwordEmail !== false && (
+          {emailProbe.status === "ready" && emailProbe.email && (
             <p className="text-center text-xs text-muted-foreground">
               Forgot your password? Reset it from the main application&apos;s sign-in page.
+            </p>
+          )}
+          {emailProbe.status === "failed" && (
+            <p className="text-center text-xs text-muted-foreground">
+              <button type="button" onClick={onRetryEmailProbe} className="font-medium text-primary hover:underline">
+                Retry
+              </button>{" "}
+              loading account options.
             </p>
           )}
         </form>

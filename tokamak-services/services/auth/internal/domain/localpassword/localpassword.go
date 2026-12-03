@@ -1,5 +1,6 @@
 // Package localpassword holds the rules for passwords Tokamak verifies itself
-// (TOKAMAK_AUTH_DIRECTORY=local, the Tokamak Lite sign-in): how a password is
+// (TOKAMAK_AUTH_PASSWORD_DIRECTORY=local, config key PASSWORD_DIRECTORY: the
+// Tokamak Lite sign-in): how a password is
 // hashed and checked, and when an account is locked after failed attempts.
 //
 // Keycloak deployments never use it: there the realm holds the hash. This
@@ -56,6 +57,11 @@ const (
 // ErrMalformedHash reports a stored value that is not an argon2id PHC string
 // this package can verify.
 var ErrMalformedHash = errors.New("malformed password hash")
+
+// ErrAmbiguousEmail reports that more than one live person carries an
+// address. Such an address identifies no one: it gets no password and signs
+// no one in.
+var ErrAmbiguousEmail = errors.New("more than one account uses this email address")
 
 // Credential is one account's stored password state.
 type Credential struct {

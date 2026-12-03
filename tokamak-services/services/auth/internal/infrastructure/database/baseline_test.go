@@ -95,8 +95,8 @@ VALUES ($1, $2, $3, 'k', 'sk', 'zzzz', $4, now() + interval '1 day')`
 func TestFreshInstall(t *testing.T) {
 	db, schema, q := openMigrationTestDB(t)
 
-	if got := tableCount(t, db, schema); got != 39 {
-		t.Errorf("tables = %d, want 39", got)
+	if got := tableCount(t, db, schema); got != allMigrationTables {
+		t.Errorf("tables = %d, want %d", got, allMigrationTables)
 	}
 	if got := functionCount(t, db, schema); got != 19 {
 		t.Errorf("functions = %d, want 19", got)
@@ -117,8 +117,8 @@ func TestFreshInstall(t *testing.T) {
 			t.Errorf("%s rows = %d, want %d", table, got, want)
 		}
 	}
-	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations`); len(got) != 1 || got[0] != baselineUp {
-		t.Errorf("schema_migrations = %v, want [%s]", got, baselineUp)
+	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations ORDER BY version`); len(got) != 2 || got[0] != baselineUp || got[1] != localCredentialsUp {
+		t.Errorf("schema_migrations = %v, want [%s %s]", got, baselineUp, localCredentialsUp)
 	}
 	// The team-derivation cutoff and the binding watermark are stamped at
 	// install time, so keys minted after this point are never read as legacy.
@@ -130,8 +130,8 @@ func TestFreshInstall(t *testing.T) {
 	if err := applySQLMigrations(context.Background(), db, schema); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
-	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.schema_migrations`); n != 1 {
-		t.Errorf("schema_migrations rows after rerun = %d, want 1", n)
+	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.schema_migrations`); n != 2 {
+		t.Errorf("schema_migrations rows after rerun = %d, want 2", n)
 	}
 	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.rbac_permission_catalog`); n != 28 {
 		t.Errorf("rerun changed the permission catalog: %d", n)
@@ -143,6 +143,10 @@ func TestFreshInstall(t *testing.T) {
 // the baseline applies cleanly again afterwards.
 func TestBaselineDown(t *testing.T) {
 	db, schema, q := openMigrationTestDB(t)
+	// Forward migrations come down first, newest first.
+	if err := applyMigrationFile(t, db, q, localCredentialsDown); err != nil {
+		t.Fatalf("apply 000002 down: %v", err)
+	}
 	if err := applyMigrationFile(t, db, q, baselineDown); err != nil {
 		t.Fatalf("apply down: %v", err)
 	}
@@ -159,8 +163,8 @@ WHERE n.nspname = '`+schema+`' AND c.relkind IN ('S','v','m') `); got != 0 {
 	if err := applyMigrationFile(t, db, q, baselineUp); err != nil {
 		t.Fatalf("re-apply up after down: %v", err)
 	}
-	if got := tableCount(t, db, schema); got != 39 {
-		t.Errorf("tables after re-up = %d, want 39", got)
+	if got := tableCount(t, db, schema); got != baselineTables {
+		t.Errorf("tables after re-up = %d, want %d", got, baselineTables)
 	}
 }
 

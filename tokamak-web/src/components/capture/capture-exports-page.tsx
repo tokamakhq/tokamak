@@ -5,7 +5,7 @@ import { Button, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader
 import { EmptyState, ErrorBanner, formatInt } from "@tokamak/analytics";
 
 import { useLoaded } from "@/components/people/people-data";
-import { EXPORT_FORMAT_LABEL, captureService, downloadServedFile, isServedLink, type CaptureExport, type CaptureExportDetail, type ExportState } from "@/services/capture-service";
+import { EXPORT_FORMAT_LABEL, captureService, downloadLinkKind, downloadServedFile, type CaptureExport, type CaptureExportDetail, type ExportState } from "@/services/capture-service";
 import { CaptureGate } from "./capture-gate";
 import { anyActive, filterByScope, formatBytes, rangeWindow, scopeOf, shortDateTime, type ScopeFilter, type Tone } from "./capture-model";
 import { ExportDialog } from "./capture-export-dialog";
@@ -170,22 +170,33 @@ function ExportFiles({ id, prefix, load }: { id: string; prefix: string; load: (
             <span className="min-w-0 truncate font-mono text-xs">{f.name}</span>
             <span className="flex shrink-0 items-center gap-3">
               <span className="text-xs text-muted-foreground tabular-nums">{formatBytes(f.bytes)}</span>
-              {isServedLink(f.url) ? (
-                <ServedDownload url={f.url} name={f.name} />
-              ) : (
-                <Button asChild variant="outline" size="xs">
-                  <a href={f.url} target="_blank" rel="noreferrer noopener" download><Download className="size-3" aria-hidden />Download</a>
-                </Button>
-              )}
+              <ExportFileDownload url={f.url} name={f.name} />
             </span>
           </li>
         ))}
       </ul>
-      {files.some((f) => !isServedLink(f.url)) ? (
+      {files.some((f) => downloadLinkKind(f.url) === "presigned") ? (
         <p className="text-xs text-muted-foreground">Links are presigned and expire; reopen the list for fresh ones.</p>
       ) : null}
     </div>
   );
+}
+
+/**
+ * One export file's download control: a served route is fetched with the
+ * token, an absolute presigned URL is a plain link, anything else gets no link.
+ */
+export function ExportFileDownload({ url, name }: { url: string | undefined | null; name: string }) {
+  const kind = downloadLinkKind(url);
+  if (kind === "served" && url) return <ServedDownload url={url} name={name} />;
+  if (kind === "presigned" && url) {
+    return (
+      <Button asChild variant="outline" size="xs">
+        <a href={url} target="_blank" rel="noreferrer noopener" download><Download className="size-3" aria-hidden />Download</a>
+      </Button>
+    );
+  }
+  return <span className="text-xs text-muted-foreground" data-testid="download-unavailable">Download unavailable</span>;
 }
 
 /**

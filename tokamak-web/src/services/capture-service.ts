@@ -1,4 +1,5 @@
 import { fetchJsonWithAuth, fetchWithAuth } from "@/lib/api-client";
+import { apiOrigin } from "@/lib/api-origin";
 
 // Data capture, organization side: the active organization's capture
 // settings and destination, the captured records an administrator browses,
@@ -371,14 +372,81 @@ export function exportPreviewQuery(req: ExportRequest): string {
 
 const seg = (s: string) => encodeURIComponent(s);
 
+// One path segment as core's url.PathEscape writes it: unreserved and
+// sub-delim characters or a %XX escape, never a raw "/", "?", "#" or "\".
+const SEG = String.raw`(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+`;
+
 /**
- * True for a download link the API serves itself: a path relative to the API
- * base ("v1/…"), returned when the deployment's capture store cannot presign
- * (local disk). Such a link needs the bearer token, so it is fetched, never
- * opened as a plain href. A presigned bucket URL is absolute.
+ * The only routes core serves capture bytes from (download.go). Anything else,
+ * even another `v1/` path, is not a served capture link.
  */
+const SERVED_ROUTES: Record<ServedLinkKind, RegExp> = {
+  admin_export_file: new RegExp(`^v1/admin/active-org/captures/exports/${SEG}/files/${SEG}(?:/${SEG})*$`),
+  self_export_file: new RegExp(`^v1/me/captures/exports/${SEG}/files/${SEG}(?:/${SEG})*$`),
+  record_raw: new RegExp(`^v1/admin/active-org/captures/records/${SEG}/raw$`),
+};
+
+export type ServedLinkKind = "admin_export_file" | "self_export_file" | "record_raw";
+
+/**
+ * Which served capture route a link is, or null. A served link is a path
+ * relative to the API base, returned when the capture store cannot presign
+ * (local disk); it needs the bearer token, so it is fetched, never opened as a
+ * plain href. A presigned bucket URL is absolute and never matches.
+ *
+ * Checked on the raw string (exact route shape, no "." or ".." segment, no
+ * percent-encoded dot, slash or backslash the browser could normalise into
+ * traversal) and again after resolving against the API base (same origin,
+ * unchanged path), so the token is only ever sent to these routes.
+ */
+export function servedLinkKind(url: string | undefined | null): ServedLinkKind | null {
+  const resolved = resolveServedLink(url);
+  return resolved ? resolved.kind : null;
+}
+
+function resolveServedLink(url: string | undefined | null): { kind: ServedLinkKind; href: string } | null {
+  if (!url || typeof url !== "string") return null;
+  if (/%(?:2e|2f|5c)/i.test(url)) return null;
+  if (url.split("/").some((s) => s === "." || s === "..")) return null;
+  const kind = (Object.keys(SERVED_ROUTES) as ServedLinkKind[]).find((k) => SERVED_ROUTES[k].test(url));
+  if (!kind) return null;
+  let base: URL;
+  let resolved: URL;
+  try {
+    base = new URL(apiOrigin());
+    resolved = new URL(url, base);
+  } catch {
+    return null;
+  }
+  if (resolved.origin !== base.origin) return null;
+  if (resolved.pathname !== base.pathname + url) return null;
+  if (resolved.search || resolved.hash) return null;
+  return { kind, href: resolved.href };
+}
+
+/** True for a link one of the served capture routes answers (see servedLinkKind). */
 export function isServedLink(url: string | undefined | null): url is string {
-  return !!url && url.startsWith("v1/") && !url.includes("..") && !url.includes("\\");
+  return servedLinkKind(url) !== null;
+}
+
+export type DownloadLinkKind = "served" | "presigned" | "unavailable";
+
+/**
+ * How a capture download link may be offered. "served": one of core's served
+ * routes, fetched with the bearer token. "presigned": an absolute http(s)
+ * object-store URL, opened as a plain anchor (no token). Anything else is
+ * "unavailable": a relative or malformed link that failed the served-route
+ * check would resolve against the web app, not the API, so it gets no link.
+ */
+export function downloadLinkKind(url: string | undefined | null): DownloadLinkKind {
+  if (isServedLink(url)) return "served";
+  if (!url || !/^https?:\/\//i.test(url)) return "unavailable";
+  try {
+    const u = new URL(url);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.host ? "presigned" : "unavailable";
+  } catch {
+    return "unavailable";
+  }
 }
 
 /** The last path segment of a file name, for the saved file. */
@@ -389,8 +457,9 @@ export function downloadName(name: string): string {
 
 /** Fetches a served link with the caller's token. */
 export async function fetchServedFile(url: string): Promise<Blob> {
-  if (!isServedLink(url)) throw new Error("not a served capture link");
-  const res = await fetchWithAuth(`${TOKAMAK_API_BASE_URL}${url}`);
+  const served = resolveServedLink(url);
+  if (!served) throw new Error("not a served capture link");
+  const res = await fetchWithAuth(served.href);
   if (!res.ok) {
     let message = `Download failed (${res.status})`;
     try {

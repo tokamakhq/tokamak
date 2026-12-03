@@ -1,13 +1,28 @@
 # Tokamak Lite: one application container plus PostgreSQL.
 #
-#   TOKAMAK_LITE_ADMIN_EMAIL=you@example.com TOKAMAK_LITE_ADMIN_PASSWORD='a long password' \
+#   IFS= read -rs -p 'PostgreSQL password: ' LITE_POSTGRES_PASSWORD; echo
+#   IFS= read -rs -p 'Administrator password: ' TOKAMAK_LITE_ADMIN_PASSWORD; echo
+#   export LITE_POSTGRES_PASSWORD TOKAMAK_LITE_ADMIN_PASSWORD
+#   TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
 #     docker compose -f infra/docker/tokamak/compose.lite.yml up -d --build
+#
+# The password stays in the container's configuration until the container is
+# recreated (unset or a restart does not remove it). After the first start
+# succeeds, recreate Lite without it; volumes are kept:
+#
+#   unset TOKAMAK_LITE_ADMIN_PASSWORD
+#   TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
+#     docker compose -f infra/docker/tokamak/compose.lite.yml up -d --force-recreate tokamak-lite
+#
+# LITE_POSTGRES_PASSWORD is required by every compose command for this file;
+# keep it in your secret manager or a mode-0600 .env file, not shell history.
 #
 # Customer app and API: http://localhost:8080   Platform console: http://localhost:8081
 #
-# The administrator is created on the first boot only; later boots leave the
-# account alone. Generated secrets live in the lite-data volume: back it up
-# with the database. Self-contained on purpose: it shares nothing with
+# The first administrator is created once; later boots never recreate it,
+# even if accounts are deleted. Generated
+# secrets and capture bodies live in the lite-data volume: back it up with the
+# database. Self-contained on purpose: it shares nothing with
 # compose.yml and starts no billing, Keycloak, Redis, S3 or monitoring.
 name: tokamak-lite
 
@@ -17,7 +32,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${LITE_POSTGRES_USER:-tokamak}
-      POSTGRES_PASSWORD: ${LITE_POSTGRES_PASSWORD:-tokamak-lite-local}
+      POSTGRES_PASSWORD: ${LITE_POSTGRES_PASSWORD:?set LITE_POSTGRES_PASSWORD to a strong password for the Lite database}
       POSTGRES_DB: ${LITE_POSTGRES_DB:-tokamak}
     volumes:
       - lite-db:/var/lib/postgresql
@@ -31,17 +46,32 @@ services:
     build:
       context: ../../../
       dockerfile: infra/docker/tokamak/lite.Dockerfile
+      args:
+        # The docs are a static export whose links back to the app are fixed
+        # at build time: resolve the same customer origin as at runtime.
+        NEXT_PUBLIC_MAIN_SITE_URL: ${TOKAMAK_LITE_PUBLIC_URL:-http://localhost:${TOKAMAK_LITE_WEB_HOST_PORT:-8080}}
     image: ${TOKAMAK_LITE_IMAGE:-tokamak-lite:local}
     restart: unless-stopped
     depends_on:
       lite-db:
         condition: service_healthy
     environment:
-      TOKAMAK_LITE_DATABASE_URL: postgres://${LITE_POSTGRES_USER:-tokamak}:${LITE_POSTGRES_PASSWORD:-tokamak-lite-local}@lite-db:5432/${LITE_POSTGRES_DB:-tokamak}?sslmode=disable
-      TOKAMAK_LITE_PUBLIC_URL: ${TOKAMAK_LITE_PUBLIC_URL:-http://localhost:8080}
-      TOKAMAK_LITE_ADMIN_PUBLIC_URL: ${TOKAMAK_LITE_ADMIN_PUBLIC_URL:-http://localhost:8081}
+      # Passed as components: the launcher escapes them into the database URL,
+      # so the password may contain any character.
+      TOKAMAK_LITE_DB_HOST: lite-db
+      TOKAMAK_LITE_DB_PORT: "5432"
+      TOKAMAK_LITE_DB_NAME: ${LITE_POSTGRES_DB:-tokamak}
+      TOKAMAK_LITE_DB_USER: ${LITE_POSTGRES_USER:-tokamak}
+      TOKAMAK_LITE_DB_PASSWORD: ${LITE_POSTGRES_PASSWORD:?set LITE_POSTGRES_PASSWORD to a strong password for the Lite database}
+      TOKAMAK_LITE_DB_SSLMODE: disable
+      TOKAMAK_LITE_PUBLIC_URL: ${TOKAMAK_LITE_PUBLIC_URL:-http://localhost:${TOKAMAK_LITE_WEB_HOST_PORT:-8080}}
+      TOKAMAK_LITE_ADMIN_PUBLIC_URL: ${TOKAMAK_LITE_ADMIN_PUBLIC_URL:-http://localhost:${TOKAMAK_LITE_ADMIN_HOST_PORT:-8081}}
       TOKAMAK_LITE_ADMIN_EMAIL: ${TOKAMAK_LITE_ADMIN_EMAIL:-}
       TOKAMAK_LITE_ADMIN_PASSWORD: ${TOKAMAK_LITE_ADMIN_PASSWORD:-}
+      # Peers (a TLS proxy in front of Lite) whose X-Forwarded-* headers are
+      # honoured, as CIDRs or addresses. Empty: forwarding headers are rebuilt
+      # from the connection.
+      TOKAMAK_LITE_TRUSTED_PROXIES: ${TOKAMAK_LITE_TRUSTED_PROXIES:-}
       # Optional service settings pass straight through, for example insights
       # summaries pointed at a model you have registered:
       # TOKAMAK_CORE_INSIGHTS_SUMMARY_BASE_URL: http://127.0.0.1:18080/v1
@@ -52,7 +82,8 @@ services:
       - "${TOKAMAK_LITE_ADMIN_BIND:-127.0.0.1}:${TOKAMAK_LITE_ADMIN_HOST_PORT:-8081}:8081"
     volumes:
       - lite-data:/data
-    stop_grace_period: 45s
+    # The launcher drains HTTP and stops its services within 40 seconds.
+    stop_grace_period: 60s
 
 volumes:
   lite-db:

@@ -13,6 +13,13 @@
 >   `000002_local_credentials`.
 > - **Capture downloads.** Served through new core routes under the existing capture prefixes
 >   (`.../captures/exports/:exportId/files/*fileName`, `.../captures/records/:executionId/raw`).
+> - **First administrator.** Created once from `TOKAMAK_LITE_ADMIN_EMAIL` /
+>   `TOKAMAK_LITE_ADMIN_PASSWORD` by `auth-local-user bootstrap-admin`, which records completion in
+>   the auth database; later boots never recreate it, even if accounts are deleted. Later owners are
+>   an explicit `tokamak-lite user set-password` operation.
+> - **Database and proxy settings.** The launcher also accepts the database as
+>   `TOKAMAK_LITE_DB_*` components (Compose uses them, with a required `LITE_POSTGRES_PASSWORD`),
+>   and honours forwarding headers only from `TOKAMAK_LITE_TRUSTED_PROXIES`.
 > - **Network.** The services listen on internal ports (18080, 18090, 18092) inside the container,
 >   not on loopback only: unpublished, but reachable from the container's Docker network, as in the
 >   full Compose stack.

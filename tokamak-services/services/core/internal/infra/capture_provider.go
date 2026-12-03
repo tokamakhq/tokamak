@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -20,8 +21,8 @@ import (
 // ProvideCaptureService builds data capture (domain/capture): a DEDICATED
 // small connection pool — on CAPTURE_DB_DSN when set, on the core DSN
 // otherwise — so capture can never take a connection from settlement or the
-// usage writer; the platform bucket from ARCHIVE_S3_* (or, failing that, the
-// CAPTURE_LOCAL_STORAGE_PATH directory) under CAPTURE_S3_KEY_PREFIX; and the Claude Pool cipher for organization bucket
+// usage writer; the platform bucket from ARCHIVE_S3_* (or, when no bucket is
+// set, the CAPTURE_LOCAL_STORAGE_PATH directory) under CAPTURE_S3_KEY_PREFIX; and the Claude Pool cipher for organization bucket
 // secrets (nil when no key is configured, which refuses destination writes).
 // Never nil: a deployment without a pool or bucket gets a service whose
 // Available() is false or whose platform destination is absent.
@@ -71,10 +72,12 @@ func ProvideCaptureService(cfg *config.Config, coreDB *gorm.DB, orgs *organizati
 }
 
 // capturePlatformStore picks the platform store: the ARCHIVE_S3_* bucket when
-// configured, else CAPTURE_LOCAL_STORAGE_PATH (single-host Lite), else none.
-// The bucket keeps precedence when both are set.
+// ARCHIVE_S3_BUCKET is set, else CAPTURE_LOCAL_STORAGE_PATH (single-host
+// Lite), else none. A set bucket is the operator's choice of S3: when its
+// configuration is incomplete or invalid there is NO platform store (an
+// error is logged), never a silent fall back to local disk.
 func capturePlatformStore(cfg *config.Config, l zerolog.Logger) capture.ObjectStore {
-	if cfg.ArchiveS3Bucket != "" && cfg.ArchiveS3AccessKeyID != "" {
+	if strings.TrimSpace(cfg.ArchiveS3Bucket) != "" {
 		if cfg.CaptureLocalStoragePath != "" {
 			l.Warn().Msg("CAPTURE_LOCAL_STORAGE_PATH is ignored: the ARCHIVE_S3_* platform bucket is configured and takes precedence")
 		}
@@ -82,7 +85,7 @@ func capturePlatformStore(cfg *config.Config, l zerolog.Logger) capture.ObjectSt
 			Bucket: cfg.ArchiveS3Bucket, Prefix: cfg.CaptureS3KeyPrefix, AccessKeyID: cfg.ArchiveS3AccessKeyID,
 			SecretKey: cfg.ArchiveS3SecretAccessKey, UsePathStyle: cfg.ArchiveS3UsePathStyle})
 		if err != nil {
-			l.Warn().Err(err).Msg("capture platform bucket misconfigured; only organization buckets can be used")
+			l.Error().Err(err).Msg("capture platform bucket (ARCHIVE_S3_*) is misconfigured; no platform store, only organization buckets can be used")
 			return nil
 		}
 		return s

@@ -1,9 +1,12 @@
 package launcher
 
 import (
+	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -11,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -63,64 +67,155 @@ func AdminSite(root string) Site {
 
 // NewGatewayProxy forwards to the gateway, streaming responses as they
 // arrive (server-sent events must not be buffered).
-func NewGatewayProxy(target string) http.Handler {
+//
+// The gateway trusts forwarding headers from loopback, which is this proxy,
+// so this proxy decides what they say. Every client-supplied X-Forwarded-*,
+// Forwarded and X-Real-IP header is dropped, and X-Forwarded-For, -Host and
+// -Proto are rebuilt from the connection itself, unless the direct peer is
+// one of trusted (a TLS terminator the operator named in
+// TOKAMAK_LITE_TRUSTED_PROXIES): then those three are kept from its request
+// and the peer is appended to the -For chain.
+func NewGatewayProxy(target string, trusted []netip.Prefix) http.Handler {
 	u, err := url.Parse(target)
 	if err != nil {
 		panic(err)
 	}
-	p := httputil.NewSingleHostReverseProxy(u)
-	p.FlushInterval = -1
-	base := p.Director
-	p.Director = func(r *http.Request) {
-		host := r.Host
-		base(r)
-		// Keep the public Host so generated links name the public origin.
-		r.Host = host
-		if r.Header.Get("X-Forwarded-Proto") == "" {
-			proto := "http"
-			if r.TLS != nil {
-				proto = "https"
+	return &httputil.ReverseProxy{
+		FlushInterval: -1,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			// ReverseProxy removes only Forwarded and X-Forwarded-For,
+			// -Host and -Proto; drop every other forwarding header a
+			// client could have sent (X-Forwarded-Port, -Prefix, ...).
+			for k := range pr.Out.Header {
+				if strings.HasPrefix(k, "X-Forwarded-") || k == "Forwarded" || k == "X-Real-Ip" {
+					delete(pr.Out.Header, k)
+				}
 			}
-			r.Header.Set("X-Forwarded-Proto", proto)
-		}
-		r.Header.Set("X-Forwarded-Host", host)
+			pr.SetURL(u)
+			// Keep the public Host so generated links name the public origin.
+			pr.Out.Host = pr.In.Host
+			if !peerTrusted(pr.In.RemoteAddr, trusted) {
+				pr.SetXForwarded()
+				return
+			}
+			in := pr.In.Header
+			proto := in.Get("X-Forwarded-Proto")
+			if proto == "" {
+				proto = "http"
+				if pr.In.TLS != nil {
+					proto = "https"
+				}
+			}
+			host := in.Get("X-Forwarded-Host")
+			if host == "" {
+				host = pr.In.Host
+			}
+			pr.Out.Header.Set("X-Forwarded-Proto", proto)
+			pr.Out.Header.Set("X-Forwarded-Host", host)
+			chain := strings.Join(in.Values("X-Forwarded-For"), ", ")
+			if peer, _, err := net.SplitHostPort(pr.In.RemoteAddr); err == nil {
+				if chain != "" {
+					chain += ", "
+				}
+				chain += peer
+			}
+			if chain != "" {
+				pr.Out.Header.Set("X-Forwarded-For", chain)
+			}
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":"Tokamak is starting or unavailable. Try again shortly."}`))
+		},
 	}
-	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"error":"Tokamak is starting or unavailable. Try again shortly."}`))
-	}
-	return p
 }
 
-// Handler serves the site. api is the gateway proxy.
-func (s Site) Handler(api http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
-		switch {
-		case p == "/health":
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte("healthy\n"))
-			return
-		case p == "/healthz" || p == "/readyz":
-			api.ServeHTTP(w, r)
-			return
-		case s.isSPAAuth(p):
-			s.serveIndex(w, r)
-			return
-		case isAPI(p):
-			api.ServeHTTP(w, r)
-			return
-		case s.DocsRoot != "" && (p == "/docs" || strings.HasPrefix(p, "/docs/")):
-			s.serveDocs(w, r)
-			return
+// peerTrusted reports whether the direct peer address is in trusted.
+func peerTrusted(remoteAddr string, trusted []netip.Prefix) bool {
+	if len(trusted) == 0 {
+		return false
+	}
+	ap, err := netip.ParseAddrPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := ap.Addr().Unmap()
+	for _, p := range trusted {
+		if p.Contains(ip) {
+			return true
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
+	}
+	return false
+}
+
+// Handler serves the site. api is the gateway proxy. The static and docs
+// directories are opened once as os.Root, so every file is opened through a
+// root that refuses paths, ".." and symlinks leading outside it, and the
+// opened file itself is what gets served: nothing is checked by name and
+// then reopened.
+//
+// The roots stay open for the process lifetime; the returned handler is
+// also an io.Closer that releases them. A directory that cannot be opened
+// is an error naming it, so startup fails rather than serving 404s.
+func (s Site) Handler(api http.Handler) (http.Handler, error) {
+	app, err := os.OpenRoot(s.Root)
+	if err != nil {
+		return nil, fmt.Errorf("open the app directory %s: %w", s.Root, err)
+	}
+	h := &siteHandler{Site: s, api: api, app: app}
+	if s.DocsRoot != "" {
+		if h.docs, err = os.OpenRoot(s.DocsRoot); err != nil {
+			_ = app.Close()
+			return nil, fmt.Errorf("open the docs directory %s: %w", s.DocsRoot, err)
 		}
-		s.serveStatic(w, r)
-	})
+	}
+	return h, nil
+}
+
+// Close releases the opened directories.
+func (h *siteHandler) Close() error {
+	for _, r := range []*os.Root{h.app, h.docs} {
+		if r != nil {
+			_ = r.Close()
+		}
+	}
+	return nil
+}
+
+func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s, api := h.Site, h.api
+	p := r.URL.Path
+	switch {
+	case p == "/health":
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("healthy\n"))
+		return
+	case p == "/healthz" || p == "/readyz":
+		api.ServeHTTP(w, r)
+		return
+	case s.isSPAAuth(p):
+		h.serveIndex(w, r)
+		return
+	case isAPI(p):
+		api.ServeHTTP(w, r)
+		return
+	case s.DocsRoot != "" && (p == "/docs" || strings.HasPrefix(p, "/docs/")):
+		h.serveDocs(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	h.serveStatic(w, r)
+}
+
+// siteHandler is a Site with its directories opened.
+type siteHandler struct {
+	Site
+	api       http.Handler
+	app, docs *os.Root // docs is nil for a site without docs
 }
 
 func isAPI(p string) bool {
@@ -148,54 +243,75 @@ func (s Site) setHeaders(w http.ResponseWriter) {
 	}
 }
 
-// file resolves a URL path inside root, refusing anything that escapes it.
-func file(root, urlPath string) (string, bool) {
-	clean := path.Clean("/" + urlPath)
-	full := filepath.Join(root, filepath.FromSlash(clean))
-	rel, err := filepath.Rel(root, full)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
+// openFile opens a URL path inside root. Anything that escapes the root
+// (lexically or through a symlink) or is not a regular file is refused. The
+// caller closes the file.
+func openFile(root *os.Root, urlPath string) (*os.File, os.FileInfo, bool) {
+	if root == nil {
+		return nil, nil, false
 	}
-	info, err := os.Stat(full)
-	if err != nil || info.IsDir() {
-		return "", false
+	name := strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+	if name == "" {
+		return nil, nil, false
 	}
-	return full, true
+	// openFlags includes O_NONBLOCK on Unix, so opening a FIFO or device
+	// cannot block before the regular-file check below rejects it.
+	f, err := root.OpenFile(filepath.FromSlash(name), openFlags, 0)
+	if err != nil {
+		return nil, nil, false
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, false
+	}
+	return f, info, true
 }
 
-func (s Site) serveStatic(w http.ResponseWriter, r *http.Request) {
+// serveOpened serves an already opened file. http.ServeContent, unlike
+// http.ServeFile, neither reopens by name nor redirects index.html.
+func serveOpened(w http.ResponseWriter, r *http.Request, f *os.File, info os.FileInfo) {
+	defer f.Close()
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+func (h *siteHandler) serveStatic(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
-	full, ok := file(s.Root, p)
-	if !ok || p == "/index.html" {
-		// Directories and unknown paths are app routes: no `$uri/` step, so
-		// a directory never shadows the route of the same name.
-		s.serveIndex(w, r)
+	if p == "/index.html" {
+		h.serveIndex(w, r)
 		return
 	}
-	s.setHeaders(w)
+	f, info, ok := openFile(h.app, p)
+	if !ok {
+		// Directories and unknown paths are app routes: no `$uri/` step, so
+		// a directory never shadows the route of the same name.
+		h.serveIndex(w, r)
+		return
+	}
+	h.setHeaders(w)
 	switch {
 	case hashedAsset.MatchString(p):
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	default:
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	}
-	http.ServeFile(w, r, full)
+	serveOpened(w, r, f, info)
 }
 
-func (s Site) serveIndex(w http.ResponseWriter, r *http.Request) {
-	full, ok := file(s.Root, "/index.html")
+func (h *siteHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
+	f, info, ok := openFile(h.app, "/index.html")
 	if !ok {
 		http.Error(w, "app not built into this image", http.StatusNotFound)
 		return
 	}
-	s.setHeaders(w)
+	h.setHeaders(w)
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	serveFileNoRedirect(w, r, full)
+	serveOpened(w, r, f, info)
 }
 
 // serveDocs mirrors the docs static export rules: extensionless pages are
 // .html files, and a missing page is a 404, never the app.
-func (s Site) serveDocs(w http.ResponseWriter, r *http.Request) {
+func (h *siteHandler) serveDocs(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch p {
 	case "/docs":
@@ -207,33 +323,31 @@ func (s Site) serveDocs(w http.ResponseWriter, r *http.Request) {
 	}
 	rel := strings.TrimPrefix(p, "/docs")
 	for _, candidate := range []string{rel, rel + ".html", strings.TrimSuffix(rel, "/") + "/index.html"} {
-		if full, ok := file(s.DocsRoot, candidate); ok {
-			s.setHeaders(w)
+		if f, info, ok := openFile(h.docs, candidate); ok {
+			h.setHeaders(w)
 			if strings.HasPrefix(p, "/docs/_next/static/") {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
-			serveFileNoRedirect(w, r, full)
+			serveOpened(w, r, f, info)
 			return
 		}
 	}
 	http.NotFound(w, r)
 }
 
-// serveFileNoRedirect serves a file without http.ServeFile's index.html
-// redirect quirk.
-func serveFileNoRedirect(w http.ResponseWriter, r *http.Request, full string) {
-	f, err := os.Open(full)
-	if err != nil {
-		http.NotFound(w, r)
-		return
+// ShutdownServers drains every server at once under ctx and returns when all
+// have finished (or ctx expired). Concurrent, so one listener's long drain
+// (an inference stream) never leaves another accepting new connections.
+func ShutdownServers(ctx context.Context, servers []*http.Server) {
+	var wg sync.WaitGroup
+	for _, srv := range servers {
+		wg.Add(1)
+		go func(srv *http.Server) {
+			defer wg.Done()
+			_ = srv.Shutdown(ctx)
+		}(srv)
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	wg.Wait()
 }
 
 // NewServer wraps a handler with the timeouts a public listener needs.

@@ -4,6 +4,11 @@
 //
 //	auth-local-user migrate
 //	auth-local-user set-password --email a@b.c [--name "Ann"] [--create] [--if-missing] [--platform-owner]
+//	auth-local-user bootstrap-admin --email a@b.c [--name "Ann"]
+//	auth-local-user bootstrap-status
+//	auth-local-user install-status
+//	auth-local-user claim-keyring --fingerprint F
+//	auth-local-user check-keyring --fingerprint F
 //	auth-local-user seed-service-token --name tokamak-core --scopes provider:read,provider:write
 //
 // seed-service-token registers the token core presents to auth
@@ -12,9 +17,38 @@
 //
 // The password is read from TOKAMAK_LOCAL_USER_PASSWORD when set, otherwise
 // from the first line of standard input, so it never appears in a process
-// listing. Setting a password clears any lockout and ends the account's
-// existing sessions. --platform-owner also grants the platform Owner role,
-// the same durable grant SYSTEM_ADMIN_EMAIL seeds at boot.
+// listing. Setting a password clears any lockout and revokes the account's
+// refresh tokens, so no existing session can be renewed; access tokens already
+// issued stay valid until they expire (JWT_ACCESS_TOKEN_TTL). --platform-owner also grants the platform Owner role,
+// the same durable grant SYSTEM_ADMIN_EMAIL seeds at boot, to exactly the one
+// account the address resolves to (an address several people share is
+// refused).
+//
+// --if-missing keeps the PASSWORD of an account that already has one (decided
+// in the store under the provisioning lock); the address is still approved
+// and any requested --platform-owner grant is still made.
+//
+// bootstrap-admin is the installer's one-time first-administrator setup: the
+// local account and password (recorded as a pending bootstrap in the same
+// transaction), the approval of its address and the platform Owner role, then
+// the bootstrap is marked complete. Once complete it does nothing at all,
+// even if every local account was later removed, so a first owner an
+// operator has removed is never recreated on restart. An interrupted run is
+// resumed only for the same address, keeping the password it set. It refuses
+// an address that already has a local password it did not set.
+//
+// bootstrap-status prints exactly one line, "complete", "pending <email>" or
+// "none", and exits 0, so the installer can decide whether and for which
+// address to run bootstrap-admin.
+//
+// install-status prints exactly one line, "fresh" or "initialized", and exits
+// 0. It needs only the DSN and schema (no encryption secret), runs no
+// migrations and writes nothing.
+//
+// claim-keyring --fingerprint F binds the database to the launcher keyring F
+// once (local_install) and prints "claimed" or "mismatch", exit 0.
+// check-keyring --fingerprint F only reads it and prints "match", "mismatch"
+// or "none", exit 0.
 //
 // It reads the auth database settings the service reads:
 // TOKAMAK_AUTH_DB_DSN, TOKAMAK_AUTH_DB_SCHEMA and
@@ -30,6 +64,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,7 +88,96 @@ func usage() error {
 	return errors.New(`usage:
   auth-local-user migrate
   auth-local-user set-password --email EMAIL [--name NAME] [--create] [--if-missing] [--platform-owner]
-  auth-local-user seed-service-token --name NAME [--audience tokamak-auth] [--scopes a,b] [--ttl 8760h]`)
+  auth-local-user bootstrap-admin --email EMAIL [--name NAME]
+  auth-local-user bootstrap-status
+  auth-local-user install-status
+  auth-local-user claim-keyring --fingerprint F
+  auth-local-user check-keyring --fingerprint F
+  auth-local-user seed-service-token --name NAME [--audience tokamak-auth] [--scopes a,b] [--ttl 8760h]
+
+set-password flags:
+  --create          create the account when no one has this address
+  --if-missing      keep the password of an account that already has one; the
+                    address is still approved and --platform-owner still applies
+  --platform-owner  also grant the platform Owner role to that one account
+
+bootstrap-admin creates the deployment's first administrator (account,
+password, approval, platform Owner) exactly once. After it has completed it
+does nothing at all, even if that account was later removed. An interrupted
+run is completed by the next run for the SAME address; another address is
+refused. An address that already has a local password is refused.
+
+bootstrap-status prints exactly one line and exits 0: "complete",
+"pending EMAIL" (an interrupted bootstrap-admin that only EMAIL can resume)
+or "none". It needs no email or password and changes nothing.
+
+install-status prints exactly one line and exits 0: "fresh" when the auth
+schema does not exist, or exists with no users and no bootstrap record;
+otherwise "initialized". It needs only TOKAMAK_AUTH_DB_DSN (and
+TOKAMAK_AUTH_DB_SCHEMA), not TOKAMAK_AUTH_ENCRYPTION_SECRET, runs no
+migrations and changes nothing. A claimed installation (claim-keyring) also
+counts as initialized.
+
+claim-keyring binds the database to the launcher keyring fingerprint F, once.
+It prints exactly one line and exits 0: "claimed" when the claim now holds F
+(written now, or earlier with the same F) or "mismatch" when another
+fingerprint holds it. It runs after migrate and needs only the DSN/schema.
+
+check-keyring --fingerprint F only reads the claim and prints exactly one
+line, exit 0: "match" (the claim holds F), "mismatch" (another fingerprint)
+or "none" (unclaimed). It never writes; it fails if the schema is not
+migrated. DSN/schema only.
+
+Passwords are read from TOKAMAK_LOCAL_USER_PASSWORD, else the first line of stdin.
+
+seed-service-token refuses a token that is already registered with a
+different service name, audience or scope set; supply a new token instead.`)
+}
+
+// parseFlags parses a subcommand's flags and rejects anything left over.
+// Go's flag parser stops at the first positional argument, so a stray word
+// would otherwise silently swallow every flag after it (for example a
+// trailing --if-missing). It runs before the store is opened.
+//
+// It also refuses a value-taking flag whose separate value token is itself
+// one of this command's flags: `--name --if-missing` would otherwise set the
+// name to "--if-missing" and silently drop the flag. A literal flag-like
+// value stays possible with the explicit form, `--name=--if-missing`.
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	for i := 0; i+1 < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			break
+		}
+		if !strings.HasPrefix(a, "-") || strings.Contains(a, "=") {
+			continue
+		}
+		f := fs.Lookup(strings.TrimLeft(a, "-"))
+		if f == nil || isBoolFlag(f) {
+			continue
+		}
+		next := args[i+1]
+		if strings.HasPrefix(next, "-") {
+			name, _, _ := strings.Cut(strings.TrimLeft(next, "-"), "=")
+			if fs.Lookup(name) != nil {
+				return fmt.Errorf("%s: %s needs a value but is followed by the flag %s; "+
+					"give the value (use %s=%s for a literal value that looks like a flag)", fs.Name(), a, next, a, next)
+			}
+		}
+		i++ // skip the value
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("%s: unexpected argument %q (every value must follow its flag; nothing after it is read)", fs.Name(), fs.Arg(0))
+	}
+	return nil
+}
+
+func isBoolFlag(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
 }
 
 func dbConfig() (dsn, schema string) {
@@ -73,6 +197,13 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return errors.New("TOKAMAK_AUTH_DB_DSN is not set")
 	}
 	switch args[0] {
+	case "migrate", "install-status", "bootstrap-status":
+		// These take no arguments at all.
+		if len(args) > 1 {
+			return fmt.Errorf("%s takes no arguments; unexpected %q", args[0], strings.Join(args[1:], " "))
+		}
+	}
+	switch args[0] {
 	case "migrate":
 		if err := authdatabase.RunMigrations(ctx, authdatabase.Config{DSN: dsn, Schema: schema}); err != nil {
 			return err
@@ -81,6 +212,16 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return nil
 	case "set-password":
 		return setPassword(ctx, args[1:], dsn, schema, stdin, stdout)
+	case "check-keyring":
+		return checkKeyringCmd(ctx, args[1:], dsn, schema, stdout)
+	case "claim-keyring":
+		return claimKeyringCmd(ctx, args[1:], dsn, schema, stdout)
+	case "install-status":
+		return installStatusCmd(ctx, dsn, schema, stdout)
+	case "bootstrap-status":
+		return bootstrapStatus(ctx, dsn, schema, stdout)
+	case "bootstrap-admin":
+		return bootstrapAdmin(ctx, args[1:], dsn, schema, stdin, stdout)
 	case "seed-service-token":
 		return seedServiceToken(ctx, args[1:], dsn, schema, stdout)
 	default:
@@ -93,9 +234,9 @@ func setPassword(ctx context.Context, args []string, dsn, schema string, stdin i
 	rawEmail := fs.String("email", "", "account email address")
 	rawName := fs.String("name", "", "display name for a new account")
 	create := fs.Bool("create", false, "create the account when no one has this address")
-	ifMissing := fs.Bool("if-missing", false, "leave an account that already has a local password unchanged")
+	ifMissing := fs.Bool("if-missing", false, "keep the password of an account that already has one (approval and --platform-owner still apply)")
 	owner := fs.Bool("platform-owner", false, "also grant the platform Owner role")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	email, err := passwordauth.NormalizeEmail(*rawEmail)
@@ -110,14 +251,26 @@ func setPassword(ctx context.Context, args []string, dsn, schema string, stdin i
 	if err != nil {
 		return err
 	}
+	// Fast path, so a run that will change no password needs none. The
+	// account is resolved exactly as the provisioning store selects it (an
+	// address several people share is refused), and the store repeats the
+	// password check under its provisioning lock.
 	if *ifMissing {
-		_, found, err := store.LocalCredentialByEmail(ctx, email)
-		if err != nil {
-			return err
-		}
-		if found {
-			fmt.Fprintf(stdout, "local account %s already has a password; left unchanged\n", email)
-			return approveAndGrant(ctx, store, email, *owner, stdout)
+		user, err := store.ResolveLocalAccount(ctx, email)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			// No account yet: the normal path creates it (with --create).
+		case err != nil:
+			return fmt.Errorf("%s: %w", email, err)
+		default:
+			cred, found, err := store.LocalCredentialByEmail(ctx, email)
+			if err != nil {
+				return err
+			}
+			if found && cred.UserID == user.ID {
+				fmt.Fprintf(stdout, "local account %s already has a password; password left unchanged (approval and any requested Owner grant still apply)\n", email)
+				return approveAndGrant(ctx, store, email, user.ID, *owner, stdout)
+			}
 		}
 	}
 	password, err := readPassword(stdin)
@@ -131,21 +284,124 @@ func setPassword(ctx context.Context, args []string, dsn, schema string, stdin i
 	if err != nil {
 		return err
 	}
-	user, created, err := store.SetLocalPassword(ctx, authpostgres.LocalPasswordInput{
+	user, outcome, err := store.SetLocalPassword(ctx, authpostgres.LocalPasswordInput{
 		Email: email, Name: name, Hash: hash, CreateIfMissing: *create,
+		OnlyIfMissing: *ifMissing,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("no account uses %s; pass --create to make one", email)
 	}
+	if errors.Is(err, authpostgres.ErrLocalAccountUnverified) {
+		return unverifiedAccountError(email, err)
+	}
 	if err != nil {
 		return err
 	}
-	verb := "updated"
-	if created {
-		verb = "created"
+	switch outcome {
+	case authpostgres.LocalPasswordUnchanged:
+		fmt.Fprintf(stdout, "local account %s already has a password; password left unchanged (approval and any requested Owner grant still apply)\n", email)
+	case authpostgres.LocalPasswordCreated:
+		fmt.Fprintf(stdout, "created local account %s (user %d)\n", email, user.ID)
+	default:
+		fmt.Fprintf(stdout, "updated local account %s (user %d)\n", email, user.ID)
 	}
-	fmt.Fprintf(stdout, "%s local account %s (user %d)\n", verb, email, user.ID)
-	return approveAndGrant(ctx, store, email, *owner, stdout)
+	return approveAndGrant(ctx, store, email, user.ID, *owner, stdout)
+}
+
+// bootstrapAdmin runs the one-time first-administrator bootstrap.
+func bootstrapAdmin(ctx context.Context, args []string, dsn, schema string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("bootstrap-admin", flag.ContinueOnError)
+	rawEmail := fs.String("email", "", "first administrator's email address")
+	rawName := fs.String("name", "", "display name for the account")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	email, err := passwordauth.NormalizeEmail(*rawEmail)
+	if err != nil {
+		return fmt.Errorf("--email: %w", err)
+	}
+	name, err := passwordauth.NormalizeName(*rawName)
+	if err != nil {
+		return fmt.Errorf("--name: %w", err)
+	}
+	store, err := openStore(ctx, dsn, schema)
+	if err != nil {
+		return err
+	}
+	// Fast path, so a completed deployment needs no password. The store
+	// rechecks under the exclusive deployment lock.
+	if done, completed, err := store.LocalBootstrapCompleted(ctx); err != nil {
+		return err
+	} else if completed {
+		fmt.Fprintf(stdout, bootstrapAlreadyDone+"\n", done)
+		return nil
+	}
+	password, err := readPassword(stdin)
+	if err != nil {
+		return err
+	}
+	if err := passwordauth.ValidatePassword(password); err != nil {
+		return fmt.Errorf("password: %w", err)
+	}
+	hash, err := localpassword.Hash(password)
+	if err != nil {
+		return err
+	}
+	invites := application.NewInviteService(store)
+	res, err := store.BootstrapLocalAdmin(ctx, authpostgres.BootstrapAdminInput{
+		Email: email, Name: name, Hash: hash,
+		Approve: func(ctx context.Context, email string) error {
+			_, err := invites.EnsureApproved(ctx, email, 0)
+			return err
+		},
+	})
+	if err != nil {
+		return err
+	}
+	switch {
+	case res.AlreadyCompleted:
+		fmt.Fprintf(stdout, bootstrapAlreadyDone+"\n", res.CompletedEmail)
+	case res.Created:
+		fmt.Fprintf(stdout, "bootstrapped first administrator %s (user %d, platform owner)\n", email, res.User.ID)
+	case res.Resumed:
+		fmt.Fprintf(stdout, "completed the interrupted bootstrap for %s (user %d, platform owner); the password it set was kept and the one supplied now was not used\n", email, res.User.ID)
+	default:
+		fmt.Fprintf(stdout, "bootstrapped first administrator %s on the existing account (user %d, platform owner)\n", email, res.User.ID)
+	}
+	return nil
+}
+
+const bootstrapAlreadyDone = "first-administrator bootstrap already completed (for %s); nothing changed"
+
+// bootstrapStatus prints the bootstrap state as exactly one line, for the
+// installer to parse: "complete", "pending <email>" or "none". It needs no
+// email or password and changes nothing.
+func bootstrapStatus(ctx context.Context, dsn, schema string, stdout io.Writer) error {
+	store, err := openStore(ctx, dsn, schema)
+	if err != nil {
+		return err
+	}
+	state, email, err := store.LocalBootstrapStatus(ctx)
+	if err != nil {
+		return err
+	}
+	line, err := formatBootstrapStatus(state, email)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, line)
+	return nil
+}
+
+func formatBootstrapStatus(state, email string) (string, error) {
+	switch state {
+	case authpostgres.BootstrapStateComplete, authpostgres.BootstrapStateNone:
+		return state, nil
+	case authpostgres.BootstrapStatePending:
+		return state + " " + email, nil
+	default:
+		return "", fmt.Errorf("unknown bootstrap state %q", state)
+	}
 }
 
 // approveAndGrant records the operator's approval of the address and, when
@@ -153,25 +409,48 @@ func setPassword(ctx context.Context, args []string, dsn, schema string, stdin i
 // the approval an invitation would otherwise record: it admits the address
 // through the internal/invited gate and makes the account eligible for its
 // personal organization at first sign-in. Both steps are idempotent.
-func approveAndGrant(ctx context.Context, store *authpostgres.Store, email string, owner bool, stdout io.Writer) error {
-	if _, err := application.NewInviteService(store).EnsureApproved(ctx, email, 0); err != nil {
-		return fmt.Errorf("approve %s: %w", email, err)
-	}
-	return grantOwner(ctx, store, email, owner, stdout)
-}
-
-func grantOwner(ctx context.Context, store *authpostgres.Store, email string, owner bool, stdout io.Writer) error {
-	if !owner {
+//
+// The Owner role goes to exactly userID, the account the provisioning store
+// selected, never to every row that shares the email; and it checks for the
+// Owner role itself, so a platform Admin still receives it.
+//
+// Both steps run inside store.WithLockedLocalAccount, on the normal path and
+// the --if-missing fast path alike: the address must resolve to exactly
+// userID under a row lock held through both writes, and is resolved again
+// afterwards; if another account took the address meanwhile the command
+// fails and asks the operator to review.
+func approveAndGrant(ctx context.Context, store *authpostgres.Store, email string, userID int64, owner bool, stdout io.Writer) error {
+	granted := false
+	err := store.WithLockedLocalAccount(ctx, email, userID, func(ctx context.Context) error {
+		if _, err := application.NewInviteService(store).EnsureApproved(ctx, email, 0); err != nil {
+			return fmt.Errorf("approve %s: %w", email, err)
+		}
+		if !owner {
+			return nil
+		}
+		var err error
+		if granted, err = store.EnsurePlatformOwnerByUserID(ctx, userID); err != nil {
+			return fmt.Errorf("grant platform owner: %w", err)
+		}
 		return nil
+	})
+	if errors.Is(err, authpostgres.ErrLocalAccountUnverified) {
+		return unverifiedAccountError(email, err)
 	}
-	granted, err := store.EnsurePlatformOwnerByEmail(ctx, email)
 	if err != nil {
-		return fmt.Errorf("grant platform owner: %w", err)
+		return err
 	}
-	if granted > 0 {
-		fmt.Fprintf(stdout, "granted platform owner to %s\n", email)
+	if granted {
+		fmt.Fprintf(stdout, "granted platform owner to %s (user %d)\n", email, userID)
 	}
 	return nil
+}
+
+// unverifiedAccountError explains why an email match is not enough to give
+// an external identity a local password, an approval or a role.
+func unverifiedAccountError(email string, err error) error {
+	return fmt.Errorf("%s: %w; selecting it by email does not prove control of that identity. "+
+		"Verify the address with its identity provider or resolve that account, then rerun", email, err)
 }
 
 func openStore(ctx context.Context, dsn, schema string) (*authpostgres.Store, error) {
@@ -187,15 +466,17 @@ func openStore(ctx context.Context, dsn, schema string) (*authpostgres.Store, er
 }
 
 // seedServiceToken registers the token core presents to auth. A token that
-// already validates is left alone; a revoked or expired one is an error,
-// because reviving it silently would undo an operator's rotation.
+// already validates is left alone when it carries the requested service
+// name, audience and scope set, and is an error otherwise; a revoked or
+// expired one is an error, because reviving it silently would undo an
+// operator's rotation.
 func seedServiceToken(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("seed-service-token", flag.ContinueOnError)
 	name := fs.String("name", "", "service name the token is issued to")
 	audience := fs.String("audience", "tokamak-auth", "audience the token is valid for")
 	rawScopes := fs.String("scopes", "", "comma-separated scopes")
 	ttl := fs.Duration("ttl", 8760*time.Hour, "lifetime of a newly registered token")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	raw := strings.TrimSpace(os.Getenv("TOKAMAK_LOCAL_SERVICE_TOKEN"))
@@ -218,6 +499,9 @@ func seedServiceToken(ctx context.Context, args []string, dsn, schema string, st
 	existing, err := store.ValidateServiceToken(ctx, raw)
 	switch {
 	case err == nil:
+		if err := matchExistingServiceToken(existing, *name, *audience, scopes); err != nil {
+			return err
+		}
 		fmt.Fprintf(stdout, "service token for %s already registered (expires %s)\n", existing.ServiceName, existing.ExpiresAt.Format(time.RFC3339))
 		return nil
 	case !errors.Is(err, servicetoken.ErrNotFound):
@@ -231,6 +515,33 @@ func seedServiceToken(ctx context.Context, args []string, dsn, schema string, st
 	}
 	fmt.Fprintf(stdout, "registered service token for %s\n", strings.TrimSpace(*name))
 	return nil
+}
+
+// matchExistingServiceToken accepts an already-registered token only when it
+// grants exactly what was requested: the same service name, audience and
+// scope set (order and duplicates ignored). Anything else would report
+// success while core runs with narrower or broader permissions than asked.
+func matchExistingServiceToken(existing servicetoken.Token, name, audience string, scopes []string) error {
+	name, audience = strings.TrimSpace(name), strings.TrimSpace(audience)
+	have, want := normalizeScopes(existing.Scopes), normalizeScopes(scopes)
+	if strings.TrimSpace(existing.ServiceName) == name && strings.TrimSpace(existing.Audience) == audience && slices.Equal(have, want) {
+		return nil
+	}
+	return fmt.Errorf("TOKAMAK_LOCAL_SERVICE_TOKEN is already registered as service %q, audience %q, scopes [%s], "+
+		"but service %q, audience %q, scopes [%s] were requested; supply a new token for the new grant",
+		existing.ServiceName, existing.Audience, strings.Join(have, ","), name, audience, strings.Join(want, ","))
+}
+
+// normalizeScopes returns the trimmed, sorted, de-duplicated scope set.
+func normalizeScopes(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // readPassword takes the password from the environment or the first line of

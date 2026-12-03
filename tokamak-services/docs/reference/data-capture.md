@@ -137,9 +137,11 @@ repeated purge retries. The audit entry records both counts.
 Hive-style partitions read directly in Athena, DuckDB and Spark. The platform
 bucket is `ARCHIVE_S3_*` under `CAPTURE_S3_KEY_PREFIX` (default `captures`).
 
-With no platform bucket configured, `CAPTURE_LOCAL_STORAGE_PATH` makes a
-directory on core's disk the platform store instead (Tokamak Lite sets it to
-`/data/capture`). The key layout is the same; files are written atomically
+With no platform bucket configured, `TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH`
+makes a directory on core's disk the platform store instead (Tokamak Lite sets
+it to `/data/capture`). The unprefixed catalog key `CAPTURE_LOCAL_STORAGE_PATH`
+is accepted only as a legacy alias, with a startup warning; use the runtime
+name. The key layout is the same; files are written atomically
 with mode 0600, and keys that are absolute or escape the directory are
 refused. It suits a single core instance only. A local store cannot presign,
 so record and export links become API paths that stream the object through

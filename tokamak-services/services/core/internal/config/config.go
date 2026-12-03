@@ -693,8 +693,8 @@ type Config struct {
 	// platform store only when no ARCHIVE_S3_* platform bucket is configured
 	// (the bucket wins when both are set); keys keep the CAPTURE_S3_KEY_PREFIX
 	// layout. Several core replicas must not use it: each sees only its own
-	// disk. Local files have no presigned URLs, so raw-record and export
-	// download links are absent.
+	// disk. Local files have no presigned URLs: core serves raw-record and
+	// export downloads through its own authenticated routes instead.
 	CaptureLocalStoragePath string `env:"CAPTURE_LOCAL_STORAGE_PATH"`
 	// TOKAMAK_GUARDRAILS_CLOAK_SECRET derives every organization's guardrail
 	// cloak key (domain/guardrail): stand-ins are HMAC(secret, org, version).

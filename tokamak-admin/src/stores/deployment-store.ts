@@ -13,7 +13,16 @@ interface DeploymentState {
    * has been read; an older backend without the field resolves to true.
    */
   billingEnabled: boolean | null;
-  /** Reads the (cached) auth config once; safe to call from many places. */
+  /**
+   * True when the last config read failed (network, timeout, non-2xx). That
+   * is not an answer: billingEnabled stays null, billing pages stay gated and
+   * the read is retried. Distinct from a successful read without the field,
+   * which is an older backend and resolves billing on.
+   */
+  billingProbeFailed: boolean;
+  /** Failed reads so far; each one schedules the next retry. */
+  billingProbeFailures: number;
+  /** Reads the auth config until it answers; safe to call from many places. */
   loadCapabilities: () => Promise<void>;
 }
 
@@ -21,20 +30,28 @@ let inflight: Promise<void> | null = null;
 
 export const useDeploymentStore = create<DeploymentState>()((set, get) => ({
   billingEnabled: null,
+  billingProbeFailed: false,
+  billingProbeFailures: 0,
   loadCapabilities: () => {
     if (get().billingEnabled !== null) return Promise.resolve();
     if (inflight) return inflight;
+    // getAuthConfig caches only a successful read, so a retry re-requests.
     inflight = getAuthConfig()
-      .then((cfg) => set({ billingEnabled: billingEnabledOf(cfg) }))
-      // An unreadable config is treated like an older backend: billing on.
-      // The billing calls then fail on their own terms, as they always did.
-      .catch(() => set({ billingEnabled: true }))
+      .then((cfg) => set({ billingEnabled: billingEnabledOf(cfg), billingProbeFailed: false }))
+      // A failed read says nothing about billing: stay unknown, so no billing
+      // page mounts, and let the caller retry.
+      .catch(() =>
+        set((s) => ({ billingEnabled: null, billingProbeFailed: true, billingProbeFailures: s.billingProbeFailures + 1 })),
+      )
       .finally(() => {
         inflight = null;
       });
     return inflight;
   },
 }));
+
+/** Delay before re-reading the config after a failed read. */
+export const BILLING_PROBE_RETRY_MS = 5_000;
 
 /** True only once the server has said this deployment has no billing. */
 export function billingKnownDisabled(): boolean {
@@ -47,11 +64,26 @@ export function billingKnownDisabled(): boolean {
  */
 export function useBillingAvailability(): boolean | null {
   const billingEnabled = useDeploymentStore((s) => s.billingEnabled);
+  const failed = useDeploymentStore((s) => s.billingProbeFailed);
+  const failures = useDeploymentStore((s) => s.billingProbeFailures);
   const load = useDeploymentStore((s) => s.loadCapabilities);
   useEffect(() => {
-    if (billingEnabled === null) void load();
-  }, [billingEnabled, load]);
+    if (billingEnabled !== null) return;
+    // First read on mount; after a failed read, retry after a short delay
+    // (each failure re-arms the timer, so it keeps trying while mounted).
+    if (!failed) {
+      void load();
+      return;
+    }
+    const timer = setTimeout(() => void load(), BILLING_PROBE_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [billingEnabled, failed, failures, load]);
   return billingEnabled;
+}
+
+/** Whether the last capability read failed, for a gate's retry state. */
+export function useBillingProbeFailed(): boolean {
+  return useDeploymentStore((s) => s.billingProbeFailed);
 }
 
 /** Whether to show the Billing section: true while unknown, false only when the server said so. */

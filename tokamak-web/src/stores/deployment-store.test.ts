@@ -12,7 +12,7 @@ import { BillingUnavailableError, billingService } from "@/services/billing-serv
 describe("deployment store: billing_enabled", () => {
   beforeEach(() => {
     getAuthConfig.mockReset();
-    useDeploymentStore.setState({ billingEnabled: null });
+    useDeploymentStore.setState({ billingEnabled: null, billingProbeFailed: false, billingProbeFailures: 0 });
   });
 
   it("is unknown until read, and an absent field resolves to on", async () => {
@@ -30,10 +30,18 @@ describe("deployment store: billing_enabled", () => {
     expect(billingKnownDisabled()).toBe(true);
   });
 
-  it("treats an unreadable config like an older backend", async () => {
-    getAuthConfig.mockRejectedValue(new Error("down"));
+  it("keeps a failed read unknown, not on, and re-reads on retry", async () => {
+    getAuthConfig.mockRejectedValueOnce(new Error("down"));
     await useDeploymentStore.getState().loadCapabilities();
-    expect(useDeploymentStore.getState().billingEnabled).toBe(true);
+    expect(useDeploymentStore.getState().billingEnabled).toBeNull();
+    expect(useDeploymentStore.getState().billingProbeFailed).toBe(true);
+    expect(billingKnownDisabled()).toBe(false);
+
+    getAuthConfig.mockResolvedValueOnce({ auth_mode: "oauth", billing_enabled: false });
+    await useDeploymentStore.getState().loadCapabilities();
+    expect(getAuthConfig).toHaveBeenCalledTimes(2);
+    expect(useDeploymentStore.getState().billingEnabled).toBe(false);
+    expect(useDeploymentStore.getState().billingProbeFailed).toBe(false);
   });
 
   it("sends no billing request once billing is known to be absent", async () => {

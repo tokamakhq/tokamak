@@ -78,7 +78,7 @@ type PasswordAuthService struct {
 	switches SignInSwitchReader
 	revoker  SessionRevoker
 	// local, when set, replaces the directory's password grant with a
-	// password Tokamak verifies itself (TOKAMAK_AUTH_DIRECTORY=local). The
+	// password Tokamak verifies itself (TOKAMAK_AUTH_PASSWORD_DIRECTORY=local). The
 	// email flows (sign-up, verification, reset) are then unavailable.
 	local *LocalPasswordVerifier
 }

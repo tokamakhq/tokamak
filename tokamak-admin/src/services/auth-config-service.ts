@@ -22,12 +22,6 @@ export interface AuthConfig {
    * always shipped it, so absent reads as true (billingEnabledOf).
    */
   billing_enabled?: boolean;
-  /**
-   * Client-derived from GET /auth/password/capabilities: whether tokamak-auth
-   * can send password email (reset links). False without SMTP (Tokamak Lite);
-   * unknown reads as true.
-   */
-  password_email?: boolean;
 }
 
 /**
@@ -117,12 +111,47 @@ async function fetchSignInMethods(): Promise<SignInMethodsState | null> {
   }
 }
 
-/** Whether the password flow can send email; null when it cannot be read. */
+/**
+ * Whether the password flow can send email (reset links, sign-up
+ * verification), from GET /auth/password/capabilities:
+ *  - true / false: the server answered (false on a deployment without SMTP);
+ *  - true also for a backend without the endpoint (404/405), which predates
+ *    the capability and always had email;
+ *  - null: the read failed (network, timeout, other status, malformed body).
+ *    That is not an answer: it is not cached, so a later read (the sign-in form's Retry, or its next mount) asks
+ *    again, and until then the caller hides email-dependent affordances.
+ * It is read independently of the cached auth config, so a transient failure
+ * here never sticks for the page session.
+ */
+let passwordEmailCached: boolean | null = null;
+let passwordEmailInflight: Promise<boolean | null> | null = null;
+
+export function getPasswordEmail(): Promise<boolean | null> {
+  if (passwordEmailCached !== null) return Promise.resolve(passwordEmailCached);
+  if (passwordEmailInflight) return passwordEmailInflight;
+  passwordEmailInflight = fetchPasswordEmail()
+    .then((v) => {
+      if (v !== null) passwordEmailCached = v;
+      return v;
+    })
+    .finally(() => {
+      passwordEmailInflight = null;
+    });
+  return passwordEmailInflight;
+}
+
+/** For tests: forget a confirmed password-email answer. */
+export function resetPasswordEmailCache(): void {
+  passwordEmailCached = null;
+  passwordEmailInflight = null;
+}
+
 async function fetchPasswordEmail(): Promise<boolean | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AUTH_CONFIG_TIMEOUT_MS);
   try {
     const res = await fetch(`${TOKAMAK_API_BASE_URL}auth/password/capabilities`, { signal: controller.signal });
+    if (res.status === 404 || res.status === 405) return true;
     if (!res.ok) return null;
     const body = (await res.json()) as { email?: unknown };
     return typeof body.email === "boolean" ? body.email : null;
@@ -143,7 +172,6 @@ export async function getAuthConfig(): Promise<AuthConfig> {
   const timer = setTimeout(() => controller.abort(), AUTH_CONFIG_TIMEOUT_MS);
 
   const signInPromise = fetchSignInMethods();
-  const passwordEmailPromise = fetchPasswordEmail();
   inflight = fetch(`${TOKAMAK_API_BASE_URL}v1/auth-config`, {
     signal: controller.signal,
   })
@@ -163,7 +191,6 @@ export async function getAuthConfig(): Promise<AuthConfig> {
       const signIn = await signInPromise;
       data.login_methods = mergeLoginMethods(data.login_methods, signIn);
       data.self_signup = signIn?.self_signup ?? false;
-      data.password_email = (await passwordEmailPromise) !== false;
       // Allow local dev to override the redirect URI from the env var
       const localRedirectUri = import.meta.env.VITE_OAUTH_REDIRECT_URI;
       if (localRedirectUri) {

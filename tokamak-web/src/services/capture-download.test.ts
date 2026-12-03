@@ -7,7 +7,7 @@ vi.mock("@/lib/api-client", () => ({
   fetchWithAuth: (...args: unknown[]) => fetchAuth(...args),
 }));
 
-import { downloadName, downloadServedFile, fetchServedFile, isServedLink } from "./capture-service";
+import { downloadName, downloadServedFile, fetchServedFile, isServedLink, servedLinkKind } from "./capture-service";
 
 describe("isServedLink", () => {
   it("accepts API-relative paths only", () => {
@@ -19,6 +19,31 @@ describe("isServedLink", () => {
     expect(isServedLink("v1/../../x")).toBe(false);
     expect(isServedLink("")).toBe(false);
     expect(isServedLink(undefined)).toBe(false);
+  });
+
+  it("accepts only the three served capture routes", () => {
+    expect(servedLinkKind("v1/admin/active-org/captures/exports/cex_a/files/data/part-00000.jsonl.gz")).toBe("admin_export_file");
+    expect(servedLinkKind("v1/me/captures/exports/cex_a/files/my%20file.json")).toBe("self_export_file");
+    expect(servedLinkKind("v1/admin/active-org/captures/records/exec_1/raw")).toBe("record_raw");
+    // Another v1 endpoint is not a capture download, even same-origin.
+    expect(isServedLink("v1/admin/users")).toBe(false);
+    expect(isServedLink("v1/me/permissions")).toBe(false);
+    expect(isServedLink("v1/admin/active-org/captures/records/exec_1")).toBe(false);
+    expect(isServedLink("v1/admin/active-org/captures/records/exec_1/raw/extra")).toBe(false);
+    expect(isServedLink("v1/admin/active-org/captures/exports/cex_a/files/")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/x?y=1")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/x#y")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files//x")).toBe(false);
+  });
+
+  it("rejects dot segments and encoded dots, slashes and backslashes", () => {
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/../../../admin/users")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/./x")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/%2e%2e/%2E%2E/x")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/.%2e/x")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/a%2Fb")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/a%5cb")).toBe(false);
+    expect(isServedLink("v1/me/captures/exports/cex_a/files/a\b")).toBe(false);
   });
 
   it("names the saved file after the last segment", () => {
@@ -47,6 +72,7 @@ describe("served downloads", () => {
     await downloadServedFile("v1/admin/active-org/captures/exports/cex_a/files/data/part-00000.jsonl.gz", "data/part-00000.jsonl.gz");
 
     const url = fetchAuth.mock.calls[0][0] as string;
+    expect(new URL(url).origin).toBe(window.location.origin);
     expect(url.endsWith("v1/admin/active-org/captures/exports/cex_a/files/data/part-00000.jsonl.gz")).toBe(true);
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(anchor.click).toHaveBeenCalledOnce();
@@ -54,8 +80,10 @@ describe("served downloads", () => {
     expect(anchor.download).toBe("part-00000.jsonl.gz");
   });
 
-  it("refuses absolute URLs without fetching", async () => {
+  it("refuses absolute URLs and non-capture paths without fetching", async () => {
     await expect(fetchServedFile("https://bucket.example/x")).rejects.toThrow();
+    await expect(fetchServedFile("v1/admin/users")).rejects.toThrow();
+    await expect(fetchServedFile("v1/me/captures/exports/cex_a/files/%2e%2e/%2e%2e/%2e%2e/admin/users")).rejects.toThrow();
     expect(fetchAuth).not.toHaveBeenCalled();
   });
 

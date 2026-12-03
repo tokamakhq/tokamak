@@ -29,16 +29,55 @@ var passthrough = []string{
 	"TOKAMAK_IMAGE_VERSION",
 }
 
-// owned are settings Lite must control for the processes to find each other
-// and for the launcher's health checks to mean anything. An operator value
+// Schemas Lite places the services in. Bootstrap (migrations, the service
+// token, the first administrator) and the user command write to the auth
+// schema, so the running auth service must read the same one.
+const (
+	authSchema = "tokamak_auth"
+	coreSchema = "llm_api"
+)
+
+// owned are settings Lite must control: for the processes to find each
+// other, for the launcher's health checks to mean anything, and for
+// settings that must agree with bootstrap or with another service (schemas,
+// secrets, the service token, the delegation key id and audience). Secrets
+// are supplied through their TOKAMAK_LITE_* names instead. An operator value
 // for one of these is ignored with a warning.
-var owned = map[string]bool{
-	"TOKAMAK_GATEWAY_HTTP_PORT": true, "TOKAMAK_GATEWAY_CORE_URL": true, "TOKAMAK_GATEWAY_AUTH_URL": true,
-	"TOKAMAK_GATEWAY_BILLING_URL": true, "TOKAMAK_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY": true,
-	"TOKAMAK_CORE_HTTP_PORT": true, "TOKAMAK_CORE_AUTH_URL": true, "TOKAMAK_CORE_DELEGATION_JWKS_URL": true,
-	"TOKAMAK_CORE_BILLING_URL": true, "TOKAMAK_CORE_BILLING_MODE": true, "TOKAMAK_CORE_DB_DSN": true,
-	"TOKAMAK_AUTH_HTTP_PORT": true, "TOKAMAK_AUTH_CORE_URL": true, "TOKAMAK_AUTH_DB_DSN": true,
-	"TOKAMAK_AUTH_PASSWORD_DIRECTORY": true, "TOKAMAK_AUTH_KEYCLOAK_ENABLED": true,
+var owned = map[string]bool{}
+
+func init() {
+	for _, k := range []string{
+		"TOKAMAK_GATEWAY_HTTP_PORT",
+		"TOKAMAK_GATEWAY_CORE_URL",
+		"TOKAMAK_GATEWAY_AUTH_URL",
+		"TOKAMAK_GATEWAY_BILLING_URL",
+		"TOKAMAK_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY",
+		"TOKAMAK_GATEWAY_AUTHZ_DELEGATION_KEY_ID",
+		"TOKAMAK_GATEWAY_TRUSTED_PROXIES",
+		"TOKAMAK_CORE_HTTP_PORT",
+		"TOKAMAK_CORE_AUTH_URL",
+		"TOKAMAK_CORE_DELEGATION_JWKS_URL",
+		"TOKAMAK_CORE_DELEGATION_AUDIENCE",
+		"TOKAMAK_CORE_BILLING_URL",
+		"TOKAMAK_CORE_BILLING_MODE",
+		"TOKAMAK_CORE_DB_DSN",
+		"TOKAMAK_CORE_DB_SCHEMA",
+		"TOKAMAK_CORE_AUTH_SERVICE_TOKEN",
+		"TOKAMAK_CORE_MODEL_PROVIDER_SECRET",
+		"TOKAMAK_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY",
+		"TOKAMAK_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID",
+		"TOKAMAK_CORE_GUARDRAILS_CLOAK_SECRET",
+		"TOKAMAK_AUTH_HTTP_PORT",
+		"TOKAMAK_AUTH_CORE_URL",
+		"TOKAMAK_AUTH_DB_DSN",
+		"TOKAMAK_AUTH_DB_SCHEMA",
+		"TOKAMAK_AUTH_ENCRYPTION_SECRET",
+		"TOKAMAK_AUTH_JWT_SIGNING_SECRET",
+		"TOKAMAK_AUTH_PASSWORD_DIRECTORY",
+		"TOKAMAK_AUTH_KEYCLOAK_ENABLED",
+	} {
+		owned[k] = true
+	}
 }
 
 func local(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
@@ -71,7 +110,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKAMAK_CORE_HTTP_PORT":                           fmt.Sprint(CorePort),
 			"TOKAMAK_CORE_METRICS_PORT":                        fmt.Sprint(CoreMetricsPort),
 			"TOKAMAK_CORE_DB_DSN":                              cfg.DatabaseURL,
-			"TOKAMAK_CORE_DB_SCHEMA":                           "llm_api",
+			"TOKAMAK_CORE_DB_SCHEMA":                           coreSchema,
 			"TOKAMAK_CORE_AUTO_MIGRATE":                        "true",
 			"TOKAMAK_CORE_AUTH_URL":                            local(AuthPort),
 			"TOKAMAK_CORE_AUTH_SERVICE_TOKEN":                  sec.ServiceToken,
@@ -106,11 +145,16 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKAMAK_CORE_MODEL_SYNC_ENABLED":         "false",
 		}
 	case Auth:
-		m := map[string]string{
+		// TOKAMAK_LITE_ADMIN_EMAIL is deliberately not passed on as
+		// TOKAMAK_AUTH_SYSTEM_ADMIN_EMAIL: bootstrap-admin grants the first
+		// administrator a durable platform Owner role by user id, and an
+		// email allowlist would keep granting platform standing to that
+		// address after the owner is retired.
+		return map[string]string{
 			"TOKAMAK_AUTH_HTTP_PORT":                fmt.Sprint(AuthPort),
 			"TOKAMAK_AUTH_METRICS_PORT":             fmt.Sprint(AuthMetricsPort),
 			"TOKAMAK_AUTH_DB_DSN":                   cfg.DatabaseURL,
-			"TOKAMAK_AUTH_DB_SCHEMA":                "tokamak_auth",
+			"TOKAMAK_AUTH_DB_SCHEMA":                authSchema,
 			"TOKAMAK_AUTH_CORE_URL":                 local(CorePort),
 			"TOKAMAK_AUTH_JWT_SIGNING_SECRET":       sec.JWTSigningSecret,
 			"TOKAMAK_AUTH_JWT_ISSUER":               "tokamak",
@@ -125,10 +169,6 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKAMAK_AUTH_MCP_PUBLIC_URL":           cfg.PublicURL,
 			"TOKAMAK_AUTH_MCP_APP_URL":              cfg.PublicURL,
 		}
-		if cfg.AdminEmail != "" {
-			m["TOKAMAK_AUTH_SYSTEM_ADMIN_EMAIL"] = cfg.AdminEmail
-		}
-		return m
 	}
 	return nil
 }
@@ -176,13 +216,18 @@ func Environ(svc Service, cfg Config, sec Secrets, parent []string) ([]string, [
 	return out, ignored
 }
 
+// localUserKeys are the auth settings the auth-local-user command shares
+// with the running auth service. All are launcher-owned, so both always see
+// the same values.
+var localUserKeys = []string{"TOKAMAK_AUTH_DB_DSN", "TOKAMAK_AUTH_DB_SCHEMA", "TOKAMAK_AUTH_ENCRYPTION_SECRET"}
+
 // LocalUserEnviron is the environment for the auth-local-user command: the
-// auth database settings only.
+// auth database settings only, taken from the auth service's own defaults.
 func LocalUserEnviron(cfg Config, sec Secrets, parent []string, extra map[string]string) []string {
-	vals := map[string]string{
-		"TOKAMAK_AUTH_DB_DSN":            cfg.DatabaseURL,
-		"TOKAMAK_AUTH_DB_SCHEMA":         "tokamak_auth",
-		"TOKAMAK_AUTH_ENCRYPTION_SECRET": sec.AuthEncryptionSecret,
+	defaults := Defaults(Auth, cfg, sec)
+	vals := map[string]string{}
+	for _, k := range localUserKeys {
+		vals[k] = defaults[k]
 	}
 	for _, kv := range parent {
 		k, v, ok := strings.Cut(kv, "=")
@@ -201,11 +246,17 @@ func LocalUserEnviron(cfg Config, sec Secrets, parent []string, extra map[string
 	return out
 }
 
-// redactDSN hides the password of a database URL for logs.
-func redactDSN(dsn string) string {
+// describeDSN names the database for logs: host, port and database name
+// only. Credentials may sit in the userinfo or in query parameters, so
+// nothing else is printed.
+func describeDSN(dsn string) string {
 	u, err := url.Parse(dsn)
 	if err != nil {
 		return "(unparseable)"
 	}
-	return u.Redacted()
+	p := u.Port()
+	if p == "" {
+		p = "5432"
+	}
+	return fmt.Sprintf("host %s port %s database %s", u.Hostname(), p, strings.TrimPrefix(u.Path, "/"))
 }

@@ -97,13 +97,59 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, contentType, c
 	return err
 }
 
-func (s *Store) Get(ctx context.Context, key string) ([]byte, error) {
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+// maxObjectBytes is the read cap for Get, which buffers a whole object.
+// Open streams without it. A variable only so tests can lower it.
+var maxObjectBytes int64 = 256 << 20
+
+// ErrObjectTooLarge is Get's answer for an object over the read cap (and
+// the local store's Put for one it will not keep): never a truncated body.
+var ErrObjectTooLarge = errors.New("capture: object exceeds the read limit")
+
+// ErrShortObject is Get's answer when an object ends before its declared
+// length; it wraps io.ErrUnexpectedEOF. A partial body is never returned.
+var ErrShortObject = fmt.Errorf("capture: object shorter than its declared length: %w", io.ErrUnexpectedEOF)
+
+// readCapped reads r whole, refusing more than maxObjectBytes. size is the
+// object's declared length, or -1 when unknown; a known length must be met
+// exactly.
+func readCapped(r io.Reader, size int64, key string) ([]byte, error) {
+	if size > maxObjectBytes {
+		return nil, fmt.Errorf("%w: %s is %d bytes (limit %d)", ErrObjectTooLarge, key, size, maxObjectBytes)
+	}
+	b, err := io.ReadAll(io.LimitReader(r, maxObjectBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	defer out.Body.Close()
-	return io.ReadAll(io.LimitReader(out.Body, 256<<20))
+	if int64(len(b)) > maxObjectBytes {
+		return nil, fmt.Errorf("%w: %s (limit %d)", ErrObjectTooLarge, key, maxObjectBytes)
+	}
+	if size >= 0 && int64(len(b)) != size {
+		return nil, fmt.Errorf("%w: %s read %d of %d bytes", ErrShortObject, key, len(b), size)
+	}
+	return b, nil
+}
+
+func (s *Store) Get(ctx context.Context, key string) ([]byte, error) {
+	body, size, err := s.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	return readCapped(body, size, key)
+}
+
+// Open streams one object with its length (-1 when the endpoint sends
+// none). The caller closes the reader.
+func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, 0, err
+	}
+	size := int64(-1)
+	if out.ContentLength != nil {
+		size = *out.ContentLength
+	}
+	return out.Body, size, nil
 }
 
 // Delete removes one object. S3 answers 204 for an absent key; an endpoint
@@ -137,6 +183,8 @@ func (s *Store) Presign(ctx context.Context, key string, ttl time.Duration) (str
 	}
 	return req.URL, nil
 }
+
+var _ capture.ObjectOpener = (*Store)(nil)
 
 // Factory implements capture.StoreFactory.
 type Factory struct {

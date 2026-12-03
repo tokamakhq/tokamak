@@ -14,7 +14,7 @@ import {
   PlatformPermissions,
   useOrgPermission,
 } from "@/stores/platform-rbac-store";
-import { useBillingAvailability } from "@/stores/deployment-store";
+import { useBillingAvailability, useBillingProbeFailed, useDeploymentStore } from "@/stores/deployment-store";
 
 /**
  * The deployment decides first: on a deployment without the billing service
@@ -23,6 +23,22 @@ import { useBillingAvailability } from "@/stores/deployment-store";
  */
 function SettingsBillingRoute() {
   const billing = useBillingAvailability();
+  const probeFailed = useBillingProbeFailed();
+  const retry = useDeploymentStore((s) => s.loadCapabilities);
+  if (billing === null && probeFailed) {
+    // The deployment could not be asked whether it has billing: keep the
+    // billing page unmounted (no billing request) and offer a retry.
+    return (
+      <div role="alert" className="space-y-2 text-sm" data-testid="billing-probe-failed">
+        <p className="text-muted-foreground">
+          Could not confirm whether this deployment includes billing. Retrying shortly.
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void retry()}>
+          Retry now
+        </Button>
+      </div>
+    );
+  }
   if (billing === null) {
     return (
       <p role="status" className="text-sm text-muted-foreground">

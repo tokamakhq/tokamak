@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -184,6 +185,123 @@ func TestRecordRawServedDecompressed(t *testing.T) {
 	require.Equal(t, "application/json", w.Header().Get("Content-Type"))
 	require.Equal(t, http.StatusNotFound, get(h.RecordRaw, contract.Principal{ID: 1, OrgID: 2, Type: contract.PrincipalUser},
 		gin.Params{{Key: "executionId", Value: "exec_1"}}).Code)
+}
+
+// presignStore can presign (an S3 bucket): its files are never served by core.
+type presignStore struct{ *localLikeStore }
+
+func (presignStore) Presign(context.Context, string, time.Duration) (string, error) {
+	return "https://bucket.example/signed", nil
+}
+
+type presignFactory struct{ store presignStore }
+
+func (f presignFactory) Platform() capture.ObjectStore { return f.store }
+func (f presignFactory) ForDestination(context.Context, capture.Destination) (capture.ObjectStore, error) {
+	return f.store, nil
+}
+
+func TestServedRoutesRefuseAPresigningStore(t *testing.T) {
+	base := downloadFixture(t)
+	repo := base.svc.Repo().(*downloadRepo)
+	store := presignStore{&localLikeStore{objects: map[string][]byte{
+		"captures/org=1/exports/cex_a/manifest.json": []byte(`{"m":1}`),
+		"captures/org=1/exports/cex_s/manifest.json": []byte(`{"self":1}`),
+		"captures/org=1/rec.json.gz":                 []byte("x"),
+	}}}
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, presignFactory{store}, nil, zerolog.Nop()), nil, nil)
+
+	require.Equal(t, http.StatusNotFound, get(h.ExportFile, admin1, fileParams("cex_a", "manifest.json")).Code)
+	require.Equal(t, http.StatusNotFound, get(h.SelfExportFile, contract.Principal{ID: 42, OrgID: 1, Type: contract.PrincipalUser},
+		fileParams("cex_s", "manifest.json")).Code)
+	require.Equal(t, http.StatusNotFound, get(h.RecordRaw, admin1, gin.Params{{Key: "executionId", Value: "exec_1"}}).Code)
+}
+
+// openerStore streams through capture.ObjectOpener; Get must not be used.
+type openerStore struct{ *localLikeStore }
+
+func (openerStore) Get(context.Context, string) ([]byte, error) {
+	panic("served downloads must stream through Open")
+}
+func (s openerStore) Open(_ context.Context, k string) (io.ReadCloser, int64, error) {
+	b, ok := s.objects[k]
+	if !ok {
+		return nil, 0, capture.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
+}
+
+type openerFactory struct{ store openerStore }
+
+func (f openerFactory) Platform() capture.ObjectStore { return f.store }
+func (f openerFactory) ForDestination(context.Context, capture.Destination) (capture.ObjectStore, error) {
+	return f.store, nil
+}
+
+func TestServedDownloadsStreamThroughOpener(t *testing.T) {
+	base := downloadFixture(t)
+	repo := base.svc.Repo().(*downloadRepo)
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write([]byte(`{"request":{}}`))
+	require.NoError(t, zw.Close())
+	store := openerStore{&localLikeStore{objects: map[string][]byte{
+		"captures/org=1/exports/cex_a/data/part-00000.jsonl.gz": []byte("part"),
+		"captures/org=1/rec.json.gz":                            gz.Bytes(),
+	}}}
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil)
+
+	w := get(h.ExportFile, admin1, fileParams("cex_a", "data/part-00000.jsonl.gz"))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, "part", w.Body.String())
+	require.Equal(t, "4", w.Header().Get("Content-Length"))
+
+	// The record is decompressed as it streams; its length is not known up front.
+	w = get(h.RecordRaw, admin1, gin.Params{{Key: "executionId", Value: "exec_1"}})
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, `{"request":{}}`, w.Body.String())
+	require.Empty(t, w.Header().Get("Content-Length"))
+}
+
+func TestExportFileShorterThanRecordedIsRefused(t *testing.T) {
+	h := downloadFixture(t)
+	repo := h.svc.Repo().(*downloadRepo)
+	// The part was recorded at 4 bytes; on disk it is now 2 and reads to an
+	// ordinary EOF.
+	store := openerStore{&localLikeStore{objects: map[string][]byte{
+		"captures/org=1/exports/cex_a/data/part-00000.jsonl.gz": []byte("pa"),
+		"captures/org=1/exports/cex_a/manifest.json":            []byte(`{"m":1}`),
+	}}}
+	h = NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil)
+
+	w := get(h.ExportFile, admin1, fileParams("cex_a", "data/part-00000.jsonl.gz"))
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	require.Contains(t, w.Body.String(), "storage_integrity")
+	require.NotContains(t, w.Body.String(), "recorded")
+	require.Empty(t, w.Header().Get("Content-Disposition"))
+	// A file that matches its record is served.
+	w = get(h.ExportFile, admin1, fileParams("cex_a", "manifest.json"))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, `{"m":1}`, w.Body.String())
+}
+
+func TestRecordRawRefusesNonGzipObjects(t *testing.T) {
+	h := downloadFixture(t)
+	repo := h.svc.Repo().(*downloadRepo)
+	for name, body := range map[string][]byte{
+		"empty":            {},
+		"one byte":         {0x1f},
+		"magic only":       {0x1f, 0x8b},
+		"truncated header": {0x1f, 0x8b, 0x08, 0x00},
+		"plain json":       []byte(`{"request":{}}`),
+	} {
+		store := openerStore{&localLikeStore{objects: map[string][]byte{"captures/org=1/rec.json.gz": body}}}
+		hh := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil)
+		w := get(hh.RecordRaw, admin1, gin.Params{{Key: "executionId", Value: "exec_1"}})
+		require.Equal(t, http.StatusInternalServerError, w.Code, name)
+		require.Contains(t, w.Body.String(), "storage_integrity", name)
+		require.Empty(t, w.Header().Get("Content-Disposition"), name)
+	}
 }
 
 func TestFileLinkEscapesSegments(t *testing.T) {

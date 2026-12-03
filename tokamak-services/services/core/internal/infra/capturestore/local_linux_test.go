@@ -4,14 +4,18 @@ package capturestore
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
+
+	"tokamak/core/internal/domain/capture"
 )
 
 // The openat2 fallback (kernels without it, seccomp) gives the same answers.
@@ -99,4 +103,63 @@ func TestDirectorySyncRefusesFIFO(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Delete blocked on a FIFO")
 	}
+}
+
+// A key longer than PATH_MAX whose components are all valid round-trips:
+// Put walks it component by component, and Get falls back to the same walk
+// when openat2 reports ENAMETOOLONG.
+func TestLongKeyRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newLocal(t)
+	parts := []string{"captures"}
+	for i := 0; i < 20; i++ {
+		parts = append(parts, fmt.Sprintf("%02d-%s", i, strings.Repeat("d", 240)))
+	}
+	parts = append(parts, "x.json.gz")
+	key := strings.Join(parts, "/")
+	require.Greater(t, len(key), 4095)
+
+	require.NoError(t, s.Put(ctx, key, []byte("long"), "", ""))
+	got, err := s.Get(ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, "long", string(got))
+	r, size, err := s.Open(ctx, key)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, size)
+	require.NoError(t, r.Close())
+	require.NoError(t, s.Delete(ctx, key))
+	_, err = s.Get(ctx, key)
+	require.ErrorIs(t, err, capture.ErrNotFound)
+}
+
+// A marked staging directory core cannot write is refused at NewLocal (so
+// the local backend is never claimed for it), and nothing is left behind.
+// Root ignores directory permissions, so this needs a non-root run.
+func TestUnwritableStagingIsRefused(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions; run as a non-root user")
+	}
+	dir := t.TempDir()
+	s, err := NewLocal(dir, "captures")
+	require.NoError(t, err)
+	root := s.Root()
+	require.NoError(t, s.Close())
+	staging := filepath.Join(root, stagingDir)
+	require.NoError(t, os.Chmod(staging, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(staging, 0o700) })
+
+	_, err = NewLocal(dir, "captures")
+	require.ErrorContains(t, err, "staging directory is not writable")
+	entries, err := os.ReadDir(staging)
+	require.NoError(t, err)
+	require.Len(t, entries, 1) // the marker only
+
+	// Writable again: admitted, and the probe leaves nothing behind.
+	require.NoError(t, os.Chmod(staging, 0o700))
+	s, err = NewLocal(dir, "captures")
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+	entries, err = os.ReadDir(staging)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
 }

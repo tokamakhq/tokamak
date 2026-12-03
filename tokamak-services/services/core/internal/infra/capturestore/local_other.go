@@ -61,8 +61,29 @@ func (s *LocalStore) claim() error {
 		_ = f.Close()
 		return fmt.Errorf("reclaim staging: %w", err)
 	}
+	if err := s.probeStaging(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("staging directory is not writable: %w", err)
+	}
 	s.lock = f
 	return nil
+}
+
+// probeStaging proves Put can stage an object (see local_linux.go).
+func (s *LocalStore) probeStaging() error {
+	name, err := stagingName()
+	if err != nil {
+		return err
+	}
+	f, err := s.createStaged(name)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write([]byte{0})
+	serr := f.Sync()
+	cerr := f.Close()
+	rerr := s.dir.Remove(filepath.Join(stagingDir, name))
+	return errors.Join(werr, serr, cerr, rerr)
 }
 
 // syncDir fsyncs dir through the root (path-based; see the file comment).

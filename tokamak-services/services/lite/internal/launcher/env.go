@@ -109,7 +109,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 		return map[string]string{
 			"TOKAMAK_CORE_HTTP_PORT":                           fmt.Sprint(CorePort),
 			"TOKAMAK_CORE_METRICS_PORT":                        fmt.Sprint(CoreMetricsPort),
-			"TOKAMAK_CORE_DB_DSN":                              cfg.DatabaseURL,
+			"TOKAMAK_CORE_DB_DSN":                              cfg.CoreDatabaseURL,
 			"TOKAMAK_CORE_DB_SCHEMA":                           coreSchema,
 			"TOKAMAK_CORE_AUTO_MIGRATE":                        "true",
 			"TOKAMAK_CORE_AUTH_URL":                            local(AuthPort),
@@ -153,7 +153,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 		return map[string]string{
 			"TOKAMAK_AUTH_HTTP_PORT":                fmt.Sprint(AuthPort),
 			"TOKAMAK_AUTH_METRICS_PORT":             fmt.Sprint(AuthMetricsPort),
-			"TOKAMAK_AUTH_DB_DSN":                   cfg.DatabaseURL,
+			"TOKAMAK_AUTH_DB_DSN":                   cfg.AuthDatabaseURL,
 			"TOKAMAK_AUTH_DB_SCHEMA":                authSchema,
 			"TOKAMAK_AUTH_CORE_URL":                 local(CorePort),
 			"TOKAMAK_AUTH_JWT_SIGNING_SECRET":       sec.JWTSigningSecret,

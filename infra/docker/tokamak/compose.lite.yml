@@ -1,8 +1,10 @@
 # Tokamak Lite: one application container plus PostgreSQL.
 #
-#   IFS= read -rs -p 'PostgreSQL password: ' LITE_POSTGRES_PASSWORD; echo
+#   IFS= read -rs -p 'PostgreSQL superuser password: ' LITE_POSTGRES_SUPERUSER_PASSWORD; echo
+#   IFS= read -rs -p 'Auth database password: ' LITE_POSTGRES_AUTH_PASSWORD; echo
+#   IFS= read -rs -p 'Core database password: ' LITE_POSTGRES_CORE_PASSWORD; echo
 #   IFS= read -rs -p 'Administrator password: ' TOKAMAK_LITE_ADMIN_PASSWORD; echo
-#   export LITE_POSTGRES_PASSWORD TOKAMAK_LITE_ADMIN_PASSWORD
+#   export LITE_POSTGRES_SUPERUSER_PASSWORD LITE_POSTGRES_AUTH_PASSWORD LITE_POSTGRES_CORE_PASSWORD TOKAMAK_LITE_ADMIN_PASSWORD
 #   TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
 #     docker compose -f infra/docker/tokamak/compose.lite.yml up -d --build
 #
@@ -14,8 +16,11 @@
 #   TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
 #     docker compose -f infra/docker/tokamak/compose.lite.yml up -d --force-recreate tokamak-lite
 #
-# LITE_POSTGRES_PASSWORD is required by every compose command for this file;
-# keep it in your secret manager or a mode-0600 .env file, not shell history.
+# LITE_POSTGRES_SUPERUSER_PASSWORD (the PostgreSQL bootstrap superuser, used
+# only to provision the database), LITE_POSTGRES_AUTH_PASSWORD and
+# LITE_POSTGRES_CORE_PASSWORD (the non-superuser roles auth and core connect
+# as) are required by every compose command for this file; keep them in your
+# secret manager or a mode-0600 .env file, not shell history.
 #
 # Customer app and API: http://localhost:8080   Platform console: http://localhost:8081
 #
@@ -31,13 +36,33 @@ services:
     image: postgres:18
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${LITE_POSTGRES_USER:-tokamak}
-      POSTGRES_PASSWORD: ${LITE_POSTGRES_PASSWORD:?set LITE_POSTGRES_PASSWORD to a strong password for the Lite database}
-      POSTGRES_DB: ${LITE_POSTGRES_DB:-tokamak}
+      # The image's bootstrap superuser. It only provisions the database:
+      # lite-db-init.sh creates one non-superuser login role per service,
+      # each owning only its own schema (auth: tokamak_auth, core: llm_api).
+      POSTGRES_USER: ${LITE_POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${LITE_POSTGRES_SUPERUSER_PASSWORD:?set LITE_POSTGRES_SUPERUSER_PASSWORD to a strong password for the PostgreSQL superuser}
+      # initdb otherwise writes `trust` for the local socket and for loopback
+      # TCP, so a connection from inside the container (the healthcheck, a
+      # docker exec) would not need a password. SCRAM everywhere. Applies
+      # when the volume is initialized; an existing volume keeps its rules.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+      # The image creates this database before the init script runs. Pinned
+      # to the maintenance database so it never depends on the superuser's
+      # name or collides with Lite's database, which the script creates.
+      POSTGRES_DB: postgres
+      LITE_AUTH_DB_USER: ${LITE_POSTGRES_AUTH_USER:-lite_auth}
+      LITE_AUTH_DB_PASSWORD: ${LITE_POSTGRES_AUTH_PASSWORD:?set LITE_POSTGRES_AUTH_PASSWORD to a strong password for the auth database role}
+      LITE_CORE_DB_USER: ${LITE_POSTGRES_CORE_USER:-lite_core}
+      LITE_CORE_DB_PASSWORD: ${LITE_POSTGRES_CORE_PASSWORD:?set LITE_POSTGRES_CORE_PASSWORD to a strong password for the core database role}
+      LITE_APP_DB: ${LITE_POSTGRES_DB:-tokamak}
     volumes:
       - lite-db:/var/lib/postgresql
+      - ./lite-db-init.sh:/docker-entrypoint-initdb.d/10-tokamak-lite.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # Logs in over TCP as each service role and runs a query: it passes
+      # only once initialization (on a socket-only temporary server) has
+      # finished and both roles can actually authenticate to the database.
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$LITE_AUTH_DB_PASSWORD\" psql -h 127.0.0.1 -U \"$$LITE_AUTH_DB_USER\" -d \"$$LITE_APP_DB\" -XAtqc 'SELECT 1' >/dev/null && PGPASSWORD=\"$$LITE_CORE_DB_PASSWORD\" psql -h 127.0.0.1 -U \"$$LITE_CORE_DB_USER\" -d \"$$LITE_APP_DB\" -XAtqc 'SELECT 1' >/dev/null"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -61,8 +86,11 @@ services:
       TOKAMAK_LITE_DB_HOST: lite-db
       TOKAMAK_LITE_DB_PORT: "5432"
       TOKAMAK_LITE_DB_NAME: ${LITE_POSTGRES_DB:-tokamak}
-      TOKAMAK_LITE_DB_USER: ${LITE_POSTGRES_USER:-tokamak}
-      TOKAMAK_LITE_DB_PASSWORD: ${LITE_POSTGRES_PASSWORD:?set LITE_POSTGRES_PASSWORD to a strong password for the Lite database}
+      # Each service logs in as its own role.
+      TOKAMAK_LITE_DB_AUTH_USER: ${LITE_POSTGRES_AUTH_USER:-lite_auth}
+      TOKAMAK_LITE_DB_AUTH_PASSWORD: ${LITE_POSTGRES_AUTH_PASSWORD:?set LITE_POSTGRES_AUTH_PASSWORD to a strong password for the auth database role}
+      TOKAMAK_LITE_DB_CORE_USER: ${LITE_POSTGRES_CORE_USER:-lite_core}
+      TOKAMAK_LITE_DB_CORE_PASSWORD: ${LITE_POSTGRES_CORE_PASSWORD:?set LITE_POSTGRES_CORE_PASSWORD to a strong password for the core database role}
       TOKAMAK_LITE_DB_SSLMODE: disable
       TOKAMAK_LITE_PUBLIC_URL: ${TOKAMAK_LITE_PUBLIC_URL:-http://localhost:${TOKAMAK_LITE_WEB_HOST_PORT:-8080}}
       TOKAMAK_LITE_ADMIN_PUBLIC_URL: ${TOKAMAK_LITE_ADMIN_PUBLIC_URL:-http://localhost:${TOKAMAK_LITE_ADMIN_HOST_PORT:-8081}}

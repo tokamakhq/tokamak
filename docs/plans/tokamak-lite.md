@@ -18,7 +18,7 @@
 >   the auth database; later boots never recreate it, even if accounts are deleted. Later owners are
 >   an explicit `tokamak-lite user set-password` operation.
 > - **Database and proxy settings.** The launcher also accepts the database as
->   `TOKAMAK_LITE_DB_*` components (Compose uses them, with a required `LITE_POSTGRES_PASSWORD`),
+>   `TOKAMAK_LITE_DB_*` components (Compose uses one non-superuser role per service, created by `lite-db-init.sh`, each owning only its schema; `LITE_POSTGRES_SUPERUSER_PASSWORD`, `LITE_POSTGRES_AUTH_PASSWORD` and `LITE_POSTGRES_CORE_PASSWORD` are required),
 >   and honours forwarding headers only from `TOKAMAK_LITE_TRUSTED_PROXIES`.
 > - **Network.** The services listen on internal ports (18080, 18090, 18092) inside the container,
 >   not on loopback only: unpublished, but reachable from the container's Docker network, as in the

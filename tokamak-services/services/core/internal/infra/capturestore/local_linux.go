@@ -83,7 +83,38 @@ func (s *LocalStore) claim() error {
 	if err := reclaimStaging(sfd); err != nil {
 		return fmt.Errorf("reclaim staging: %w", err)
 	}
+	if err := probeStaging(sfd); err != nil {
+		return fmt.Errorf("staging directory is not writable: %w", err)
+	}
 	s.stagingFD, ok = staging, true
+	return nil
+}
+
+// probeStaging proves Put can stage an object before the store is admitted
+// (and its backend claimed): it creates an exclusive file through the pinned
+// staging descriptor, fsyncs it and removes it. Readability alone would admit
+// a marked staging directory core cannot write (wrong owner, read-only
+// mount, full disk), where every Put would then fail. The probe is named
+// like a staging file, so if the process dies mid-probe the next start's
+// recovery removes it.
+func probeStaging(sfd int) error {
+	name, err := stagingName()
+	if err != nil {
+		return err
+	}
+	fd, err := unix.Openat(sfd, name, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return &os.PathError{Op: "openat", Path: filepath.Join(stagingDir, name), Err: err}
+	}
+	_, werr := unix.Write(fd, []byte{0})
+	serr := unix.Fsync(fd)
+	cerr := unix.Close(fd)
+	uerr := unix.Unlinkat(sfd, name, 0)
+	for _, e := range []error{werr, serr, cerr, uerr} {
+		if e != nil {
+			return &os.PathError{Op: "probe", Path: filepath.Join(stagingDir, name), Err: e}
+		}
+	}
 	return nil
 }
 
@@ -190,9 +221,12 @@ func (s *LocalStore) openObject(rel string) (*os.File, error) {
 			return os.NewFile(uintptr(fd), filepath.Join(s.root, rel)), nil
 		case errors.Is(err, unix.EAGAIN) && attempt < 3: // a concurrent rename raced the lookup
 			continue
-		case errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM):
-			// No openat2 (kernel before 5.6, or a seccomp filter): the same
-			// guarantee from the pinned, no-follow directory walk.
+		case errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.ENAMETOOLONG):
+			// No openat2 (kernel before 5.6, or a seccomp filter), or a key
+			// longer than one syscall's pathname limit (PATH_MAX) although
+			// every component is valid, as Put allows: the same guarantee
+			// from the pinned, no-follow directory walk, one component per
+			// call.
 			return s.openObjectWalk(rel, flags)
 		case errors.Is(err, unix.ELOOP):
 			return nil, fmt.Errorf("%w: %s", ErrSymlinkPath, filepath.ToSlash(rel))

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
 
 	"tokamak/auth/internal/domain/identity"
 	"tokamak/auth/internal/domain/localpassword"
+	"tokamak/auth/internal/domain/passwordauth"
 )
 
 // Local password credentials (Tokamak Lite): the auth service runs with
@@ -253,19 +253,23 @@ func (s *Store) SetLocalPassword(ctx context.Context, in LocalPasswordInput) (id
 	if err != nil || outcome == LocalPasswordUnchanged {
 		return user, outcome, err
 	}
+	if outcome == LocalPasswordCreated {
+		if err := s.grantNewLocalAccountBaseline(ctx, tx, user.ID); err != nil {
+			return identity.User{}, 0, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return identity.User{}, 0, fmt.Errorf("commit local password: %w", err)
-	}
-	if outcome == LocalPasswordCreated {
-		s.grantNewLocalAccountBaseline(ctx, user.ID)
 	}
 	return user, outcome, nil
 }
 
 func validLocalPasswordInput(in LocalPasswordInput) (string, error) {
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if email == "" {
-		return "", ErrInvalidCredential
+	// The same address rule sign-in applies: an address login would reject
+	// must never receive a password (or complete a bootstrap).
+	email, err := passwordauth.NormalizeEmail(in.Email)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
 	// A string that merely starts with "$argon2id$" passes the column's
 	// CHECK but would refuse every sign-in: store only a hash Verify can read.
@@ -276,13 +280,17 @@ func validLocalPasswordInput(in LocalPasswordInput) (string, error) {
 }
 
 // grantNewLocalAccountBaseline grants the platform Member baseline every new
-// principal holds, exactly as UpsertUser's insert branch does: best-effort,
-// repaired by the next seed/sweep.
-func (s *Store) grantNewLocalAccountBaseline(ctx context.Context, userID int64) {
-	if err := s.ensurePlatformMember(ctx, userID); err != nil {
-		log.Warn().Err(err).Int64("user_id", userID).
-			Msg("platform member baseline grant failed for new local account — next seed/sweep repairs it")
+// principal holds (the role UpsertUser's insert branch grants), inside the
+// transaction that creates the local account. The account and its baseline
+// therefore commit together, and the grant uses the caller's connection: the
+// bootstrap, which holds one pinned connection and the exclusive deployment
+// lock, never needs a second connection from the pool for it. Unlike the
+// sign-in path's best-effort grant, a failure here fails the provisioning.
+func (s *Store) grantNewLocalAccountBaseline(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if err := s.ensurePlatformMemberTx(ctx, tx, userID); err != nil {
+		return fmt.Errorf("grant platform member baseline to new local account: %w", err)
 	}
+	return nil
 }
 
 type localAccountQuerier interface {
@@ -294,8 +302,11 @@ const (
 	noRowLock     = ""
 	rowLockUpdate = " FOR UPDATE"
 	// rowLockShare blocks renames and deletions (which take FOR NO KEY
-	// UPDATE or stronger) without blocking foreign-key checks (FOR KEY
-	// SHARE) from the audited writes bootstrap makes on other sessions.
+	// UPDATE or stronger) of the selected account while its approval and
+	// grant are written. Those writes now run in the same transaction as the
+	// lock, so FOR SHARE is simply the weakest lock that keeps the row
+	// stable; it also leaves other sessions' foreign-key checks (FOR KEY
+	// SHARE) unblocked.
 	rowLockShare = " FOR SHARE"
 )
 
@@ -364,32 +375,29 @@ func unverifiedExternal(u identity.User) bool {
 	return u.Issuer != localpassword.Issuer && !u.EmailVerified
 }
 
-// ErrLocalAccountRebound reports that, while the operator CLI approved the
-// address and granted a role, the address stopped resolving to exactly the
-// account the role was granted to. The writes were made; an operator must
-// review them.
+// ErrLocalAccountRebound reports that the address stopped resolving to
+// exactly the selected account before the approval and grant committed. Under
+// the users table lock this cannot happen; it is a defence, and since the
+// writes share the transaction, nothing is committed when it fires.
 var ErrLocalAccountRebound = errors.New("the address no longer resolves to exactly the account that was granted")
 
 // WithLockedLocalAccount runs fn (the operator CLI's approval and Owner grant
-// for an account it just resolved) while the email-to-account binding is
-// held stable, before and through both writes.
+// for an account it just resolved) INSIDE the transaction that holds the
+// email-to-account binding stable, so the writes commit together with the
+// verification or not at all.
 //
-// Its transaction takes SHARE ROW EXCLUSIVE on users (bounded by a 5s
+// The transaction takes SHARE ROW EXCLUSIVE on users (bounded by a 5s
 // lock_timeout), as bootstrap does, so no insert, rename, restore or delete
-// of ANY user can change which accounts carry the address until fn's writes
-// have finished; it then confirms that email resolves to exactly userID
-// (live, human) and holds a FOR SHARE lock on that row. This blocks user
-// writes for the few statements an operator command takes. It cannot
-// self-deadlock: fn's writes run on other sessions and never write users.
-// EnsureApprovedInvite writes only invite_requests, and the Owner grant only
-// rbac_assignments (its trigger events return early for platform scope),
-// rbac_meta and rbac_audit_log. Their foreign keys to users (reviewed_by,
-// granted_by_user_id) are NULL here, and a foreign-key check would take only
-// ROW SHARE on users, which SHARE ROW EXCLUSIVE does not conflict with.
+// of ANY user can change which accounts carry the address; it then confirms
+// that email resolves to exactly userID (live, human, not an unverified
+// external identity) and holds a FOR SHARE lock on that row. fn receives the
+// transaction and must write through it (EnsureApprovedInviteTx,
+// EnsurePlatformOwnerTx). If the session is lost, or anything fails, nothing
+// is committed: no approval and no grant without the verified binding.
 //
-// The binding is checked again after fn as a defence; a mismatch there fails
-// with ErrLocalAccountRebound for operator review.
-func (s *Store) WithLockedLocalAccount(ctx context.Context, email string, userID int64, fn func(context.Context) error) error {
+// The binding is checked again after fn, in the same transaction, as a
+// defence (ErrLocalAccountRebound).
+func (s *Store) WithLockedLocalAccount(ctx context.Context, email string, userID int64, fn func(context.Context, *sql.Tx) error) error {
 	if s == nil {
 		return ErrNoCredential
 	}
@@ -428,7 +436,7 @@ func (s *Store) WithLockedLocalAccount(ctx context.Context, email string, userID
 	if err := check(); err != nil {
 		return err
 	}
-	if err := fn(ctx); err != nil {
+	if err := fn(ctx, tx); err != nil {
 		return err
 	}
 	// Each statement in READ COMMITTED sees the latest commits: a newcomer
@@ -582,9 +590,9 @@ type BootstrapAdminInput struct {
 	Email string // normalized
 	Name  string
 	Hash  string // argon2id PHC string
-	// Approve records the operator's approval of the address (the
-	// internal/invited gate). It must be idempotent.
-	Approve func(ctx context.Context, email string) error
+	// InviteID is the id used if the address needs a new approved invite
+	// (the internal/invited gate); an existing invite is reused.
+	InviteID string
 }
 
 // BootstrapAdminResult says what BootstrapLocalAdmin did.
@@ -653,6 +661,11 @@ var errBootstrapInterrupted = errors.New("bootstrap interrupted")
 // bootstrap and may fail it there.
 var bootstrapFailpoint func(step string) error
 
+// bootstrapTxFailpoint, when set (tests only), runs at the steps inside the
+// verifying transaction and receives that transaction, so a test can act on
+// exactly that session (for example terminate its own backend).
+var bootstrapTxFailpoint func(step string, tx *sql.Tx) error
+
 // LocalBootstrapCompleted reports whether the first-administrator bootstrap
 // has completed, and for which address. It takes no lock: callers use it only
 // to skip work early; BootstrapLocalAdmin rechecks under its lock.
@@ -685,16 +698,24 @@ func (s *Store) LocalBootstrapCompleted(ctx context.Context) (string, bool, erro
 //     bootstrap never adopts a credential it did not set and never creates a
 //     second account beside an existing one.
 //
-// Before approval and the grant, one transaction on the locking session
-// verifies the target under row locks: the address still resolves to exactly
-// the recorded user, who is live, human and enabled, and whose credential is
-// still the one bootstrap provisioned (ErrBootstrapTargetChanged otherwise).
-// It keeps those locks while the address is approved and the platform Owner
-// role is granted to that user ID (a durable Owner assignment, not Admin and
-// not an expiring one), and marks the row complete in the same transaction.
-// Approval and the grant themselves run in their own audited transactions on
-// other sessions, so they are idempotent steps between the durable pending
-// and complete states.
+// A run therefore has exactly two commit boundaries, both on the locking
+// session:
+//
+//  1. Provisioning (only when no row exists): the account, its password, a
+//     new account's platform Member baseline and the 'pending' row commit
+//     together.
+//  2. Completion: one transaction takes the users table lock and verifies the
+//     target (the address still resolves to exactly the recorded user, who is
+//     live, human, enabled and not an unverified external identity, and whose
+//     credential is still the one bootstrap provisioned; otherwise
+//     ErrBootstrapTargetChanged and friends). In that SAME transaction it
+//     writes the approval (EnsureApprovedInviteTx), the durable platform
+//     Owner grant with its version bump and audit row (EnsurePlatformOwnerTx,
+//     not Admin and not an expiring one) and marks the row 'complete'. Either
+//     all of it commits or none of it does.
+//
+// An interruption between the two leaves the row 'pending'; the next run for
+// the same address resumes at step 2 without a password.
 //
 // The deployment lock is held EXCLUSIVELY for the whole run, on one dedicated
 // session; every ordinary password write holds it shared.
@@ -704,17 +725,17 @@ func (s *Store) BootstrapLocalAdmin(ctx context.Context, in BootstrapAdminInput)
 	}
 	// The hash is needed only to provision a NEW bootstrap; resuming a
 	// pending one uses the credential it recorded and needs none.
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if email == "" {
-		return BootstrapAdminResult{}, ErrInvalidCredential
+	email, err := passwordauth.NormalizeEmail(in.Email)
+	if err != nil {
+		return BootstrapAdminResult{}, fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
 	if in.Hash != "" {
 		if _, err := localpassword.ParseHash(in.Hash); err != nil {
 			return BootstrapAdminResult{}, fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 		}
 	}
-	if in.Approve == nil {
-		return BootstrapAdminResult{}, errors.New("bootstrap admin: approval step is required")
+	if strings.TrimSpace(in.InviteID) == "" {
+		return BootstrapAdminResult{}, errors.New("bootstrap admin: an invite id is required")
 	}
 
 	conn, err := s.db.Conn(ctx)
@@ -751,9 +772,6 @@ SELECT email, user_id, credential_fingerprint, state FROM local_bootstrap WHERE 
 		}
 		out = BootstrapAdminResult{User: user, Created: outcome == LocalPasswordCreated}
 		recUserID, recFingerprint = user.ID, fingerprint
-		if out.Created {
-			s.grantNewLocalAccountBaseline(ctx, user.ID)
-		}
 	case err != nil:
 		return BootstrapAdminResult{}, fmt.Errorf("bootstrap admin: read state: %w", err)
 	case recState == "complete":
@@ -777,9 +795,9 @@ SELECT email, user_id, credential_fingerprint, state FROM local_bootstrap WHERE 
 	// completion. That is acceptable because bootstrap runs once, at
 	// installer start-up, and the hold is a few short statements; the
 	// bounded lock_timeout makes a busy users table fail this run fast (the
-	// pending record survives and the next run resumes). The lock does not
-	// conflict with the row-share locks the foreign-key checks of the
-	// approval and grant writes take on other sessions.
+	// pending record survives and the next run resumes). The approval, the
+	// Owner grant and the completion are written in this same transaction
+	// (steps 3-5), so nothing here waits on another session.
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return out, fmt.Errorf("bootstrap admin: begin verification: %w", err)
@@ -796,23 +814,24 @@ SELECT email, user_id, credential_fingerprint, state FROM local_bootstrap WHERE 
 		return out, err
 	}
 	out.User = user
-	if err := runBootstrapFailpoint("after-verify"); err != nil {
+	if err := runBootstrapFailpointTx("after-verify", tx); err != nil {
 		return out, err
 	}
 
-	// 3. Approval of the address.
-	if err := in.Approve(ctx, email); err != nil {
+	// 3. Approval of the address, in the verifying transaction.
+	if _, err := s.EnsureApprovedInviteTx(ctx, tx, in.InviteID, email, 0); err != nil {
 		return out, fmt.Errorf("bootstrap admin: approve %s: %w", email, err)
 	}
-	if err := runBootstrapFailpoint("after-approval"); err != nil {
+	if err := runBootstrapFailpointTx("after-approval", tx); err != nil {
 		return out, err
 	}
 
-	// 4. Durable platform Owner, exactly, for the recorded account.
-	if out.OwnerNewlyGiven, err = s.EnsurePlatformOwnerByUserID(ctx, user.ID); err != nil {
+	// 4. Durable platform Owner, exactly, for the recorded account: the
+	// audited write (version bump and audit row) in the same transaction.
+	if out.OwnerNewlyGiven, err = s.EnsurePlatformOwnerTx(ctx, tx, user.ID); err != nil {
 		return out, fmt.Errorf("bootstrap admin: grant platform owner: %w", err)
 	}
-	if err := runBootstrapFailpoint("after-owner"); err != nil {
+	if err := runBootstrapFailpointTx("after-owner", tx); err != nil {
 		return out, err
 	}
 
@@ -922,10 +941,28 @@ SELECT 1, $1, $2, `+credentialFingerprintSQL+`, 'pending' FROM local_credentials
 RETURNING credential_fingerprint`, email, user.ID).Scan(&fingerprint); err != nil {
 		return identity.User{}, 0, "", fmt.Errorf("bootstrap admin: record pending: %w", err)
 	}
+	// The new account's Member baseline, on this pinned session and in this
+	// transaction: no second pool connection is needed while the exclusive
+	// deployment lock is held.
+	if outcome == LocalPasswordCreated {
+		if err := s.grantNewLocalAccountBaseline(ctx, tx, user.ID); err != nil {
+			return identity.User{}, 0, "", fmt.Errorf("bootstrap admin: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return identity.User{}, 0, "", fmt.Errorf("bootstrap admin: commit account: %w", err)
 	}
 	return user, outcome, fingerprint, nil
+}
+
+func runBootstrapFailpointTx(step string, tx *sql.Tx) error {
+	if err := runBootstrapFailpoint(step); err != nil {
+		return err
+	}
+	if bootstrapTxFailpoint == nil {
+		return nil
+	}
+	return bootstrapTxFailpoint(step, tx)
 }
 
 func runBootstrapFailpoint(step string) error {

@@ -75,13 +75,13 @@ import (
 	"strings"
 	"time"
 
-	"tokamak/auth/internal/application"
 	"tokamak/auth/internal/domain/localpassword"
 	"tokamak/auth/internal/domain/passwordauth"
 	"tokamak/auth/internal/domain/servicetoken"
 	authdatabase "tokamak/auth/internal/infrastructure/database"
 	authpostgres "tokamak/auth/internal/repository/postgres"
 	"tokamak/contract/serviceruntime"
+	"tokamak/contract/utils/idgen"
 )
 
 func main() {
@@ -132,7 +132,8 @@ counts as initialized.
 claim-keyring binds the database to the launcher keyring fingerprint F, once.
 It prints exactly one line and exits 0: "claimed" when the claim now holds F
 (written now, or earlier with the same F) or "mismatch" when another
-fingerprint holds it. It runs after migrate and needs only the DSN/schema.
+fingerprint holds it. It runs after migrate, takes the same installation lock
+as migrate-and-claim, and needs only the DSN/schema.
 
 check-keyring --fingerprint F only reads the claim and prints exactly one
 line, exit 0: "match" (the claim holds F), "mismatch" (another fingerprint),
@@ -379,13 +380,12 @@ func bootstrapAdmin(ctx context.Context, args []string, dsn, schema string, stdi
 			return err
 		}
 	}
-	invites := application.NewInviteService(store)
+	inviteID, err := newInviteID()
+	if err != nil {
+		return err
+	}
 	res, err := store.BootstrapLocalAdmin(ctx, authpostgres.BootstrapAdminInput{
-		Email: email, Name: name, Hash: hash,
-		Approve: func(ctx context.Context, email string) error {
-			_, err := invites.EnsureApproved(ctx, email, 0)
-			return err
-		},
+		Email: email, Name: name, Hash: hash, InviteID: inviteID,
 	})
 	if err != nil {
 		return err
@@ -446,22 +446,25 @@ func formatBootstrapStatus(state, email string) (string, error) {
 // selected, never to every row that shares the email; and it checks for the
 // Owner role itself, so a platform Admin still receives it.
 //
-// Both steps run inside store.WithLockedLocalAccount, on the normal path and
-// the --if-missing fast path alike: the address must resolve to exactly
-// userID under a row lock held through both writes, and is resolved again
-// afterwards; if another account took the address meanwhile the command
-// fails and asks the operator to review.
+// Both steps run INSIDE store.WithLockedLocalAccount's transaction, on the
+// normal path and the --if-missing fast path alike: the address must resolve
+// to exactly userID under the users table lock, and the approval and the
+// audited Owner write commit together with that verification or not at all.
 func approveAndGrant(ctx context.Context, store *authpostgres.Store, email string, userID int64, owner bool, stdout io.Writer) error {
+	inviteID, err := newInviteID()
+	if err != nil {
+		return err
+	}
 	granted := false
-	err := store.WithLockedLocalAccount(ctx, email, userID, func(ctx context.Context) error {
-		if _, err := application.NewInviteService(store).EnsureApproved(ctx, email, 0); err != nil {
+	err = store.WithLockedLocalAccount(ctx, email, userID, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := store.EnsureApprovedInviteTx(ctx, tx, inviteID, email, 0); err != nil {
 			return fmt.Errorf("approve %s: %w", email, err)
 		}
 		if !owner {
 			return nil
 		}
 		var err error
-		if granted, err = store.EnsurePlatformOwnerByUserID(ctx, userID); err != nil {
+		if granted, err = store.EnsurePlatformOwnerTx(ctx, tx, userID); err != nil {
 			return fmt.Errorf("grant platform owner: %w", err)
 		}
 		return nil
@@ -476,6 +479,16 @@ func approveAndGrant(ctx context.Context, store *authpostgres.Store, email strin
 		fmt.Fprintf(stdout, "granted platform owner to %s (user %d)\n", email, userID)
 	}
 	return nil
+}
+
+// newInviteID makes the id of an approved invite, in the form the invite
+// service uses (InviteService.EnsureApproved).
+func newInviteID() (string, error) {
+	id, err := idgen.GenerateSecureID("inv", 18)
+	if err != nil {
+		return "", fmt.Errorf("generate invite id: %w", err)
+	}
+	return id, nil
 }
 
 // unverifiedAccountError explains why an email match is not enough to give
@@ -528,22 +541,41 @@ func seedServiceToken(ctx context.Context, args []string, dsn, schema string, st
 	if err != nil {
 		return err
 	}
-	existing, err := store.ValidateServiceToken(ctx, raw)
-	switch {
-	case err == nil:
-		if err := matchExistingServiceToken(existing, *name, *audience, scopes); err != nil {
-			return err
+	// existingGrant decides from what is registered under this token's hash:
+	// done=true when a usable token with exactly the requested grant exists,
+	// an error when one exists but is mismatched, revoked or expired, and
+	// done=false (no error) when nothing is registered.
+	existingGrant := func() (bool, error) {
+		existing, err := store.ValidateServiceToken(ctx, raw)
+		switch {
+		case err == nil:
+			if err := matchExistingServiceToken(existing, *name, *audience, scopes); err != nil {
+				return false, err
+			}
+			fmt.Fprintf(stdout, "service token for %s already registered (expires %s)\n", existing.ServiceName, existing.ExpiresAt.Format(time.RFC3339))
+			return true, nil
+		case errors.Is(err, servicetoken.ErrNotFound):
+			return false, nil
+		default:
+			return false, fmt.Errorf("existing service token is not usable (%w); set a new TOKAMAK_LOCAL_SERVICE_TOKEN", err)
 		}
-		fmt.Fprintf(stdout, "service token for %s already registered (expires %s)\n", existing.ServiceName, existing.ExpiresAt.Format(time.RFC3339))
-		return nil
-	case !errors.Is(err, servicetoken.ErrNotFound):
-		return fmt.Errorf("existing service token is not usable (%w); set a new TOKAMAK_LOCAL_SERVICE_TOKEN", err)
 	}
-	if _, err := store.CreateServiceToken(ctx, servicetoken.Token{
+	if done, err := existingGrant(); done || err != nil {
+		return err
+	}
+	if _, cerr := store.CreateServiceToken(ctx, servicetoken.Token{
 		ServiceName: strings.TrimSpace(*name), Audience: strings.TrimSpace(*audience), Scopes: scopes,
 		ExpiresAt: time.Now().Add(*ttl),
-	}, servicetoken.HashToken(raw)); err != nil {
-		return err
+	}, servicetoken.HashToken(raw)); cerr != nil {
+		// A concurrent seed may have registered the same token (token_hash is
+		// unique) between the check and the insert. Re-validate what is there
+		// now and apply the same rules: the requested grant is success; a
+		// mismatched, revoked or expired token is still refused. Only when
+		// nothing is registered is the insert's own error reported.
+		if done, err := existingGrant(); done || err != nil {
+			return err
+		}
+		return cerr
 	}
 	fmt.Fprintf(stdout, "registered service token for %s\n", strings.TrimSpace(*name))
 	return nil
@@ -582,11 +614,22 @@ func readPassword(stdin io.Reader) (string, error) {
 	if v, ok := os.LookupEnv("TOKAMAK_LOCAL_USER_PASSWORD"); ok && v != "" {
 		return v, nil
 	}
-	line, err := bufio.NewReader(stdin).ReadString('\n')
+	// Read at most one maximal password plus its line ending ("\r\n"): a
+	// stream with no newline within that bound is refused, never buffered.
+	limit := passwordauth.MaxPasswordLength + 2
+	line, err := bufio.NewReader(io.LimitReader(stdin, int64(limit))).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", fmt.Errorf("read password: %w", err)
 	}
-	line = strings.TrimRight(line, "\r\n")
+	if !strings.HasSuffix(line, "\n") && len(line) >= limit {
+		return "", fmt.Errorf("password: longer than %d characters", passwordauth.MaxPasswordLength)
+	}
+	// Strip exactly the line terminator: the "\n" and at most one "\r"
+	// before it. Any other trailing "\r" is part of the secret, and at EOF
+	// without a newline the bytes are kept unchanged.
+	if strings.HasSuffix(line, "\n") {
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+	}
 	if line == "" {
 		return "", errors.New("no password: set TOKAMAK_LOCAL_USER_PASSWORD or pipe it on stdin")
 	}

@@ -100,6 +100,8 @@ func installStatus(ctx context.Context, dsn, schema string) (string, error) {
 // once: it prints "claimed" when the claim now holds the fingerprint (just
 // written, or written earlier with the same value) and "mismatch" when
 // another installation claimed it; both exit 0. It must run after migrate.
+// It holds the same installation advisory lock as migrate-and-claim, so a
+// "mismatch" from migrate-and-claim means nothing was migrated.
 func claimKeyringCmd(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("claim-keyring", flag.ContinueOnError)
 	raw := fs.String("fingerprint", "", "fingerprint of the launcher's keyring")
@@ -183,32 +185,67 @@ func checkKeyring(ctx context.Context, dsn, schema, fingerprint string) (string,
 }
 
 func claimKeyring(ctx context.Context, dsn, schema, fingerprint string) (string, error) {
-	db, _, quoted, err := openAuthDB(dsn, schema)
-	if err != nil {
-		return "", err
-	}
-	defer db.Close()
-	var exists bool
-	if err := db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, quoted+".local_install").Scan(&exists); err != nil {
-		return "", fmt.Errorf("check local_install: %w", err)
-	}
-	if !exists {
-		return "", errors.New("the auth schema is not migrated (no local_install table); run `auth-local-user migrate` first")
-	}
-	// One statement claims an empty slot; a concurrent or earlier claim wins
-	// and is never overwritten. The read-back decides the answer.
-	if _, err := db.ExecContext(ctx, `INSERT INTO `+quoted+`.local_install (id, keyring_fingerprint) VALUES (1, $1)
+	var result string
+	err := withInstallLock(ctx, dsn, schema, func(conn *sql.Conn, _, quoted string) error {
+		var exists bool
+		if err := conn.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, quoted+".local_install").Scan(&exists); err != nil {
+			return fmt.Errorf("check local_install: %w", err)
+		}
+		if !exists {
+			return errors.New("the auth schema is not migrated (no local_install table); run `auth-local-user migrate` first")
+		}
+		var err error
+		result, err = claimOn(ctx, conn, quoted, fingerprint)
+		return err
+	})
+	return result, err
+}
+
+// claimOn writes the claim if the slot is empty (an earlier claim wins and is
+// never overwritten) and reports whether it now holds fingerprint. The
+// caller holds the installation lock on conn.
+func claimOn(ctx context.Context, conn *sql.Conn, quoted, fingerprint string) (string, error) {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO `+quoted+`.local_install (id, keyring_fingerprint) VALUES (1, $1)
 ON CONFLICT (id) DO NOTHING`, fingerprint); err != nil {
 		return "", fmt.Errorf("claim installation: %w", err)
 	}
-	var held string
-	if err := db.QueryRowContext(ctx, `SELECT keyring_fingerprint FROM `+quoted+`.local_install WHERE id = 1`).Scan(&held); err != nil {
-		return "", fmt.Errorf("read installation claim: %w", err)
+	held, err := heldFingerprint(ctx, conn, quoted)
+	if err != nil {
+		return "", err
 	}
 	if held == fingerprint {
 		return keyringClaimed, nil
 	}
 	return keyringMismatch, nil
+}
+
+// withInstallLock runs fn on one dedicated session holding the schema's
+// installation advisory lock (session level), the lock every claim and every
+// migrate-and-claim takes, so a claim never interleaves with another
+// installer's check, migration and claim. The lock is released explicitly;
+// if that fails the session is discarded, which releases it.
+func withInstallLock(ctx context.Context, dsn, schema string, fn func(conn *sql.Conn, name, quoted string) error) error {
+	db, name, quoted, err := openAuthDB(dsn, schema)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(`+installLockKey+`)`, name); err != nil {
+		return fmt.Errorf("lock installation: %w", err)
+	}
+	defer func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, uerr := conn.ExecContext(uctx, `SELECT pg_advisory_unlock(`+installLockKey+`)`, name); uerr != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+	return fn(conn, name, quoted)
 }
 
 // migrateAndClaimCmd migrates the auth schema and claims it for fingerprint
@@ -239,52 +276,26 @@ func migrateAndClaimCmd(ctx context.Context, args []string, dsn, schema string, 
 // is namespaced by schema so two auth schemas never wait on each other.
 const installLockKey = `hashtextextended('tokamak-auth:local-install:' || $1, 0)`
 
-func migrateAndClaim(ctx context.Context, dsn, schema, fingerprint string) (result string, err error) {
-	db, name, quoted, err := openAuthDB(dsn, schema)
-	if err != nil {
-		return "", err
-	}
-	defer db.Close()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return "", fmt.Errorf("connect: %w", err)
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(`+installLockKey+`)`, name); err != nil {
-		return "", fmt.Errorf("lock installation: %w", err)
-	}
-	defer func() {
-		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, uerr := conn.ExecContext(uctx, `SELECT pg_advisory_unlock(`+installLockKey+`)`, name); uerr != nil {
-			// Never return a connection that still holds the lock to a pool;
-			// closing the session releases it.
-			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+func migrateAndClaim(ctx context.Context, dsn, schema, fingerprint string) (string, error) {
+	var result string
+	err := withInstallLock(ctx, dsn, schema, func(conn *sql.Conn, name, quoted string) error {
+		held, err := heldFingerprint(ctx, conn, quoted)
+		if err != nil {
+			return err
 		}
-	}()
-
-	held, err := heldFingerprint(ctx, conn, quoted)
-	if err != nil {
-		return "", err
-	}
-	if held != "" && held != fingerprint {
-		return keyringMismatch, nil
-	}
-	if err := authdatabase.RunMigrations(ctx, authdatabase.Config{DSN: dsn, Schema: name}); err != nil {
-		return "", fmt.Errorf("migrate: %w", err)
-	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO `+quoted+`.local_install (id, keyring_fingerprint) VALUES (1, $1)
-ON CONFLICT (id) DO NOTHING`, fingerprint); err != nil {
-		return "", fmt.Errorf("claim installation: %w", err)
-	}
-	if held, err = heldFingerprint(ctx, conn, quoted); err != nil {
-		return "", err
-	}
-	if held != fingerprint {
-		// Claimed meanwhile by a claim-keyring that does not take this lock.
-		return keyringMismatch, nil
-	}
-	return keyringClaimed, nil
+		if held != "" && held != fingerprint {
+			result = keyringMismatch
+			return nil
+		}
+		// On the locked session itself: if that session is lost, the next
+		// migration statement fails instead of running unlocked elsewhere.
+		if err := authdatabase.RunMigrationsOn(ctx, conn, name); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+		result, err = claimOn(ctx, conn, quoted, fingerprint)
+		return err
+	})
+	return result, err
 }
 
 // heldFingerprint returns the claimed fingerprint, or "" when the schema,

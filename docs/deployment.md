@@ -47,9 +47,11 @@ launcher, serves the customer app (with the docs) and the platform console, and 
 billing service, Keycloak, SMTP, Redis, S3 or monitoring stack.
 
 ```bash
-IFS= read -rs -p 'PostgreSQL password: ' LITE_POSTGRES_PASSWORD; echo
+IFS= read -rs -p 'PostgreSQL superuser password: ' LITE_POSTGRES_SUPERUSER_PASSWORD; echo
+IFS= read -rs -p 'Auth database password: ' LITE_POSTGRES_AUTH_PASSWORD; echo
+IFS= read -rs -p 'Core database password: ' LITE_POSTGRES_CORE_PASSWORD; echo
 IFS= read -rs -p 'Administrator password: ' TOKAMAK_LITE_ADMIN_PASSWORD; echo
-export LITE_POSTGRES_PASSWORD TOKAMAK_LITE_ADMIN_PASSWORD
+export LITE_POSTGRES_SUPERUSER_PASSWORD LITE_POSTGRES_AUTH_PASSWORD LITE_POSTGRES_CORE_PASSWORD TOKAMAK_LITE_ADMIN_PASSWORD
 TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
   docker compose -f infra/docker/tokamak/compose.lite.yml up -d --build
 ```
@@ -68,10 +70,56 @@ TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
 
 Do not use `docker compose down -v`, which deletes the volumes.
 
-`LITE_POSTGRES_PASSWORD` has no default: every `docker compose` command for this file needs it, so
-keep it in a secret manager or a mode-0600 `.env` file rather than typing it on the command line.
-Compose hands it to the launcher as separate `TOKAMAK_LITE_DB_*` components, so it may contain any
-character.
+On a newly initialized database volume, neither service runs as a database superuser, and neither
+can read or change the other's tables. The PostgreSQL image's bootstrap superuser
+(`LITE_POSTGRES_SUPERUSER`, default `postgres`, password `LITE_POSTGRES_SUPERUSER_PASSWORD`) is used
+only on the volume's first start, by `infra/docker/tokamak/lite-db-init.sh`, which creates one
+login role per service, each `NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS`:
+
+| Role | Variables (Compose) | Owns | Extra privileges |
+|---|---|---|---|
+| auth | `LITE_POSTGRES_AUTH_USER` (default `lite_auth`), `LITE_POSTGRES_AUTH_PASSWORD` | schema `tokamak_auth` | `CONNECT`, `TEMPORARY` and `CREATE` on the database |
+| core | `LITE_POSTGRES_CORE_USER` (default `lite_core`), `LITE_POSTGRES_CORE_PASSWORD` | schema `llm_api` | the same, plus `SET` on the custom parameters `tokamak.usage_maintenance` and `tokamak.usage_rollup_write` |
+
+The database (`LITE_POSTGRES_DB`, default `tokamak`) and its `public` schema stay with the
+superuser. Compose pins the image's own database (`POSTGRES_DB`) to `postgres`, so a custom
+superuser name creates no database of that name, and the init script refuses a `LITE_POSTGRES_DB`
+of `postgres` or a template. That refusal leaves a volume without the Lite roles: the healthcheck
+never passes and Lite does not start, so remove that volume and start again with another name. The
+superuser keeps both databases; `PUBLIC` loses `CREATE` on `public` and `CONNECT` on the `postgres` maintenance database,
+and neither role has any right on the other's schema. Nothing crosses the schema boundary: core
+reaches auth's data only through auth's HTTP API. The extra privileges are the minimum the
+migrations need, found by running them as these roles on PostgreSQL 18. `CREATE` on the database
+is needed because both services run `CREATE SCHEMA IF NOT EXISTS`, which PostgreSQL authorizes
+before it looks for the schema; it lets a role create new schemas, never touch another role's.
+`SET` on the two parameters is needed because core's baseline attaches them to its usage functions,
+which PostgreSQL 15+ allows a non-superuser only with that privilege. Lite never receives the
+superuser password.
+
+The script runs only on an empty volume. A volume created by an earlier Compose file keeps the roles
+it was created with (in the first version, a single superuser role shared by both services) until
+you move the data to a newly initialized volume.
+
+All three database passwords have no default: every `docker compose` command for this file needs
+them, so keep them in a secret manager or a mode-0600 `.env` file rather than typing them on the
+command line. Compose hands each service's login to the launcher as separate components
+(`TOKAMAK_LITE_DB_HOST`, `_PORT`, `_NAME`, `_SSLMODE`, and `TOKAMAK_LITE_DB_AUTH_USER` /
+`_AUTH_PASSWORD`, `TOKAMAK_LITE_DB_CORE_USER` / `_CORE_PASSWORD`), so a password may contain any
+character. The launcher gives auth and `auth-local-user` the auth login and core the core login.
+Outside Compose, a single shared `TOKAMAK_LITE_DB_USER` / `TOKAMAK_LITE_DB_PASSWORD` (or
+`TOKAMAK_LITE_DATABASE_URL`) still works for both, without that separation, and
+`TOKAMAK_LITE_AUTH_DATABASE_URL` / `TOKAMAK_LITE_CORE_DATABASE_URL` set either service's URL directly.
+However they are given, the two logins may differ only in user and password: the host, port,
+database name and connection options (such as `sslmode`) must be the same, or Lite refuses to start.
+The install checks (fresh database, keyring claim, account commands) run over auth's connection, so
+core must use that same database.
+
+The database healthcheck logs in over TCP as both roles and runs `SELECT 1`, so Lite starts only
+once both can authenticate. Compose initializes the database with
+`POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --auth-local=scram-sha-256`. Without it, initdb
+trusts every local-socket and loopback connection, so connections made inside the database
+container (this healthcheck, a `docker exec psql`) would not need a password. Like the roles, this
+applies only to a newly initialized volume; an existing volume keeps its `pg_hba.conf`.
 
 The customer app and API are on `http://localhost:8080` and the console on `http://localhost:8081`.
 Compose publishes both on loopback only; set `TOKAMAK_LITE_WEB_BIND` / `TOKAMAK_LITE_ADMIN_BIND`
@@ -83,7 +131,7 @@ What differs from the full stack:
 |---|---|
 | Billing | Not shipped. Core runs with `TOKAMAK_BILLING_MODE=DISABLED`, the gateway does not mount `/v1/billing/*`, and `GET /v1/auth-config` reports `billing_enabled: false` so both apps hide wallets, deposits and credit messaging. Usage is still metered and costed on `token_usage`. |
 | Sign-in | Email and password only, checked by auth itself (`TOKAMAK_AUTH_PASSWORD_DIRECTORY=local`): argon2id hashes in `tokamak_auth.local_credentials`, a 10-failure / 15-minute lockout, Tokamak-issued sessions. No self-service sign-up, emailed code or reset email. Auth refuses to start if this mode is combined with Keycloak, emailed codes or self sign-up. |
-| Accounts | The first administrator is created once, from `TOKAMAK_LITE_ADMIN_EMAIL` / `TOKAMAK_LITE_ADMIN_PASSWORD`, and granted platform Owner (`auth-local-user bootstrap-admin`, which records its completion in the auth database). Later boots never recreate it, even if accounts are deleted, so credentials left in the environment cannot bring back a retired owner. Password resets use `tokamak-lite user set-password --email a@b.c`; new ordinary accounts add `--create`, which only creates the account and grants no role. An additional platform Owner, for example a replacement for the first administrator, also needs `--platform-owner`, which grants exactly the platform Owner role to that account. See the commands below. The command needs a container that has started once (it never generates the install's secrets) and does not read the bootstrap variables. Setting a password records an approved invite for the address (the operator's approval), clears any lockout and ends the account's sessions. Approved people get a personal organization at first sign-in; anyone signed in can create a shared organization from the web app, and the administrator turns on its features (data capture, guardrails, insights) in the console. |
+| Accounts | The first administrator is created once, from `TOKAMAK_LITE_ADMIN_EMAIL` / `TOKAMAK_LITE_ADMIN_PASSWORD`, and granted platform Owner (`auth-local-user bootstrap-admin`, which records its completion in the auth database). Later boots never recreate it, even if accounts are deleted, so credentials left in the environment cannot bring back a retired owner. Password resets use `tokamak-lite user set-password --email a@b.c`; new accounts add `--create`. A new local account gets the platform Member role, the baseline every account has, in the same step. An additional platform Owner, for example a replacement for the first administrator, also needs `--platform-owner`, which additionally grants the platform Owner role to that one account. See the commands below. The command needs a container that has started once (it never generates the install's secrets) and does not read the bootstrap variables. Setting a password records an approved invite for the address (the operator's approval), clears any lockout and ends the account's sessions. Approved people get a personal organization at first sign-in; anyone signed in can create a shared organization from the web app, and the administrator turns on its features (data capture, guardrails, insights) in the console. |
 | Data capture | Bodies are stored on the container's `/data` volume (`TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH`) instead of S3; exports and raw records download through the API with the caller's session. One core instance only. |
 | Insights summaries | Off until `TOKAMAK_CORE_INSIGHTS_SUMMARY_*` names a model endpoint; other insights work without it. |
 
@@ -163,7 +211,12 @@ and the gateway's trusted proxies. Operator values for these are ignored with a 
 secrets through their `TOKAMAK_LITE_*` names instead.
 
 First boot generates the signing and encryption secrets into `/data/secrets/lite.env` (mode
-0600), holding a kernel lock on `lite.env.lock` so concurrent starts agree on one set. On every
+0600), holding a kernel lock on `lite.env.lock` so concurrent starts agree on one set. The secrets
+directory must resolve inside the data directory, and `lite.env` and its lock must be regular files,
+not symlinks, FIFOs or devices; otherwise Lite refuses to start before writing anything. On Unix an
+existing `lite.env` must also be private: if group or others can read or write it (for example
+after a restore), startup and the account commands stop and say to run `chmod 600` on it. The
+account commands apply the same rules when they read the file, and never create it. On every
 start, before any key is used, it syncs the file, the secrets directory, the data directory and the
 data directory's parent to disk, so a start interrupted between writing and syncing is completed
 by the next one. Each secret can instead

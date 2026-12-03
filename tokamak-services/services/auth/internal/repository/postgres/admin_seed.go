@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -99,22 +100,45 @@ func (s *Store) EnsurePlatformOwnerByUserID(ctx context.Context, userID int64) (
 	if s == nil {
 		return false, ErrNoCredential
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin platform owner grant: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	granted, err := s.EnsurePlatformOwnerTx(ctx, tx, userID)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit platform owner grant: %w", err)
+	}
+	return granted, nil
+}
+
+// EnsurePlatformOwnerTx is EnsurePlatformOwnerByUserID inside the caller's
+// transaction: the exact durable-Owner check and, when needed, AssignTx (the
+// audited write with its version bump), committed with the caller's other
+// writes.
+func (s *Store) EnsurePlatformOwnerTx(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
+	if s == nil {
+		return false, ErrNoCredential
+	}
 	if userID <= 0 {
 		return false, ErrInvalidCredential
 	}
-	roleID, err := s.systemRoleID(ctx, "platform", "owner")
+	roleID, err := systemRoleIDOn(ctx, tx, "platform", "owner")
 	if err != nil {
 		return false, err
 	}
 	principalID := strconv.FormatInt(userID, 10)
-	has, err := s.hasDurablePlatformRole(ctx, principalID, roleID)
+	has, err := hasDurablePlatformRole(ctx, tx, principalID, roleID)
 	if err != nil {
 		return false, err
 	}
 	if has {
 		return false, nil
 	}
-	if _, err := s.Assign(ctx, rbac.AssignInput{
+	if _, err := s.AssignTx(ctx, tx, rbac.AssignInput{
 		PrincipalKind: rbac.PrincipalKindUser,
 		PrincipalID:   principalID,
 		RoleID:        roleID,
@@ -129,8 +153,13 @@ func (s *Store) EnsurePlatformOwnerByUserID(ctx context.Context, userID int64) (
 // seeded by the schema; a missing role means the store predates the
 // seed, which is a deployment error worth surfacing loudly.
 func (s *Store) systemRoleID(ctx context.Context, scopeKind, name string) (int64, error) {
+	return systemRoleIDOn(ctx, s.db, scopeKind, name)
+}
+
+// systemRoleIDOn is systemRoleID through a pool or a transaction.
+func systemRoleIDOn(ctx context.Context, q rowQuerier, scopeKind, name string) (int64, error) {
 	var roleID int64
-	err := s.db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 SELECT id FROM rbac_role_definitions
 WHERE scope_kind = $1 AND name = $2 AND organization_id IS NULL
 ORDER BY COALESCE(is_system, false) DESC, id ASC
@@ -144,8 +173,12 @@ LIMIT 1`, scopeKind, name).Scan(&roleID)
 // hasDurablePlatformRole reports whether the principal holds a platform-scope
 // assignment of exactly roleID with no expiry.
 func (s *Store) hasDurablePlatformRole(ctx context.Context, principalID string, roleID int64) (bool, error) {
+	return hasDurablePlatformRole(ctx, s.db, principalID, roleID)
+}
+
+func hasDurablePlatformRole(ctx context.Context, q rowQuerier, principalID string, roleID int64) (bool, error) {
 	var exists bool
-	err := s.db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 SELECT EXISTS (
   SELECT 1 FROM rbac_assignments a
   WHERE a.principal_kind = 'user'

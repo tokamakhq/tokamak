@@ -54,10 +54,6 @@ const (
 	stagingNameN = 24 // hex characters in a staging file name (12 random bytes)
 )
 
-// StagingMarkerPath is the marker's path relative to a store root: its
-// presence shows a local store has been initialized there.
-var StagingMarkerPath = filepath.Join(stagingDir, markerName)
-
 // ErrStagingNotOwned is NewLocal's refusal of a .staging entry it did not
 // create: a symlink, a non-directory, or a directory without the marker.
 var ErrStagingNotOwned = errors.New("capture local storage: .staging exists but is not this store's staging directory (no marker); move it aside")

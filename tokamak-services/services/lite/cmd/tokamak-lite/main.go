@@ -97,6 +97,10 @@ func run(logger *log.Logger) error {
 		return err
 	}
 
+	// Served directories must not expose the data directory.
+	if err := launcher.CheckStaticRoots(cfg, os.Environ()); err != nil {
+		return err
+	}
 	sup := launcher.NewSupervisor(cfg, sec, logger, os.Stdout)
 	if err := sup.Bootstrap(ctx); err != nil {
 		return err

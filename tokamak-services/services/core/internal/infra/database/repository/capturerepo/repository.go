@@ -52,26 +52,67 @@ func (r settingsRow) domain() capture.Settings {
 		Redact: r.Redact, DefaultTags: tags, DroppedCount: r.DroppedCount, UpdatedBy: r.UpdatedBy, UpdatedAt: r.UpdatedAt}
 }
 
-// PlatformRecordsOutside reports whether any platform-provider capture
-// record names a bucket other than bucket: an object the given platform
-// store did not write. It answers on the first such row.
-func (r *Repository) PlatformRecordsOutside(ctx context.Context, bucket string) (bool, error) {
-	var found bool
-	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM capture_records WHERE storage_provider = ? AND bucket <> ?)`,
-		capture.DestinationPlatform, bucket).Scan(&found).Error
-	return found, err
+// RecordOwnerSQL is the statement an operator runs (in core's schema) to
+// record backend as the owner after moving the platform objects. It is an
+// upsert keyed by the singleton id: an upgraded database whose S3 owner was
+// only inferred from existing platform rows has no row yet, and an UPDATE
+// would change nothing there. The mismatch log prints exactly this text,
+// and the Postgres tests run it.
+func RecordOwnerSQL(backend string) string {
+	return "INSERT INTO capture_platform_backend (id, backend) VALUES (1, '" + backend + "') " +
+		"ON CONFLICT (id) DO UPDATE SET backend = EXCLUDED.backend, recorded_at = now();"
 }
 
-// PlatformRowsExist reports whether any capture record, session, export or
-// block still depends on the platform store.
-func (r *Repository) PlatformRowsExist(ctx context.Context) (bool, error) {
-	var found bool
-	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM capture_records WHERE storage_provider = @p)
-		OR EXISTS (SELECT 1 FROM capture_sessions WHERE storage_provider = @p)
-		OR EXISTS (SELECT 1 FROM capture_exports WHERE storage_provider = @p)
-		OR EXISTS (SELECT 1 FROM capture_blocks WHERE storage_provider = @p)`,
-		map[string]any{"p": capture.DestinationPlatform}).Scan(&found).Error
-	return found, err
+// PlatformBackend is the owner of the platform capture objects as a claim
+// would settle it, without recording anything: the recorded owner; else
+// "s3" when platform object references already exist (an upgrade, see
+// ClaimPlatformBackend); else "" (a fresh install, nothing owned yet).
+func (r *Repository) PlatformBackend(ctx context.Context) (string, error) {
+	var owners []string
+	if err := r.db.WithContext(ctx).Raw(`SELECT COALESCE(
+		(SELECT backend FROM capture_platform_backend WHERE id = 1),
+		CASE WHEN EXISTS (SELECT 1 FROM capture_records WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_exports WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_sessions WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_blocks WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_outbox WHERE destination = @p)
+		THEN @s3 END, '')`,
+		map[string]any{"p": capture.DestinationPlatform, "s3": "s3"}).Scan(&owners).Error; err != nil {
+		return "", err
+	}
+	if len(owners) == 0 {
+		return "", nil
+	}
+	return owners[0], nil
+}
+
+// ClaimPlatformBackend makes sure capture_platform_backend names an owner of
+// the platform capture objects and returns it. When no owner is recorded it
+// records one in a single statement: "s3" when any platform object
+// reference already exists (an upgrade: before Tokamak Lite the platform
+// store was S3 only, whatever its bucket is called), else configured (a
+// fresh install). The INSERT's source is guarded by WHERE NOT EXISTS on the
+// owner row, so once an owner is recorded no legacy scan runs on later
+// starts; ON CONFLICT DO NOTHING plus the read-back still settle concurrent
+// first starts on one owner.
+func (r *Repository) ClaimPlatformBackend(ctx context.Context, configured string) (string, error) {
+	if err := r.db.WithContext(ctx).Exec(`INSERT INTO capture_platform_backend (id, backend)
+		SELECT 1, CASE WHEN EXISTS (SELECT 1 FROM capture_records WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_exports WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_sessions WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_blocks WHERE storage_provider = @p)
+			OR EXISTS (SELECT 1 FROM capture_outbox WHERE destination = @p)
+		THEN @s3 ELSE @configured END
+		WHERE NOT EXISTS (SELECT 1 FROM capture_platform_backend WHERE id = 1)
+		ON CONFLICT (id) DO NOTHING`,
+		map[string]any{"p": capture.DestinationPlatform, "s3": "s3", "configured": configured}).Error; err != nil {
+		return "", err
+	}
+	owner, err := r.PlatformBackend(ctx)
+	if err == nil && owner == "" {
+		err = errors.New("capture platform backend record missing after claim")
+	}
+	return owner, err
 }
 
 func (r *Repository) GetSettings(ctx context.Context, orgID uint) (capture.Settings, error) {

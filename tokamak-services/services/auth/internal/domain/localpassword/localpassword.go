@@ -53,6 +53,13 @@ const (
 	maxMemoryKiB = 256 * 1024
 	maxTime      = 10
 	maxThreads   = 16
+
+	minSaltLen = 8
+	maxSaltLen = 64
+	minKeyLen  = 16
+	maxKeyLen  = 64
+	// maxEncodedHash bounds the whole PHC string before it is parsed.
+	maxEncodedHash = 512
 )
 
 // ErrMalformedHash reports a stored value that is not an argon2id PHC string
@@ -110,6 +117,11 @@ type PHC struct {
 // before storing a hash: a string that only starts with "$argon2id$" would be
 // stored and then refuse every sign-in.
 func ParseHash(stored string) (PHC, error) {
+	// Bound the work before splitting or decoding anything: a canonical hash
+	// with the largest salt and key below is well under this.
+	if len(stored) > maxEncodedHash {
+		return PHC{}, ErrMalformedHash
+	}
 	parts := strings.Split(stored, "$")
 	// "", "argon2id", "v=19", "m=..,t=..,p=..", salt, key
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
@@ -128,10 +140,13 @@ func ParseHash(stored string) (PHC, error) {
 	}
 	b64 := base64.RawStdEncoding
 	var err error
-	if h.Salt, err = b64.DecodeString(parts[4]); err != nil || len(h.Salt) < 8 {
+	if len(parts[4]) > b64.EncodedLen(maxSaltLen) || len(parts[5]) > b64.EncodedLen(maxKeyLen) {
 		return PHC{}, ErrMalformedHash
 	}
-	if h.Key, err = b64.DecodeString(parts[5]); err != nil || len(h.Key) < 16 || len(h.Key) > 64 {
+	if h.Salt, err = b64.DecodeString(parts[4]); err != nil || len(h.Salt) < minSaltLen || len(h.Salt) > maxSaltLen {
+		return PHC{}, ErrMalformedHash
+	}
+	if h.Key, err = b64.DecodeString(parts[5]); err != nil || len(h.Key) < minKeyLen || len(h.Key) > maxKeyLen {
 		return PHC{}, ErrMalformedHash
 	}
 	if encode(h.Memory, h.Iterations, h.Threads, h.Salt, h.Key) != stored {

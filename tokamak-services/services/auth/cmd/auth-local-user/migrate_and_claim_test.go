@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // migrateAndClaimSchema prepares a throwaway schema name and the env the CLI
@@ -144,5 +146,48 @@ func TestMigrateAndClaimConcurrentFingerprints(t *testing.T) {
 	var held string
 	if err := db.QueryRow(fmt.Sprintf(`SELECT keyring_fingerprint FROM %q.local_install`, schema)).Scan(&held); err != nil || held != fmt.Sprintf("kr-%d", winner) {
 		t.Fatalf("the winner's claim is stored: %q %v", held, err)
+	}
+}
+
+// claim-keyring takes the installation lock migrate-and-claim holds: while
+// another installer holds it, a claim waits, so it can never slip in between
+// that installer's claim check and its migrations.
+func TestClaimKeyringWaitsForTheInstallationLock(t *testing.T) {
+	db, schema := migrateAndClaimSchema(t)
+	if got, err := runOut("migrate"); err != nil || got == "" {
+		t.Fatalf("migrate: %q %v", got, err)
+	}
+	ctx := context.Background()
+	holder, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	if _, err := holder.ExecContext(ctx, `SELECT pg_advisory_lock(`+installLockKey+`)`, schema); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		out string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := runOut("claim-keyring", "--fingerprint", "kr-late")
+		done <- result{out, err}
+	}()
+	select {
+	case r := <-done:
+		t.Fatalf("claim-keyring must wait for the installation lock: %+v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+	// The lock holder claims first, then releases.
+	if _, err := holder.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %q.local_install (id, keyring_fingerprint) VALUES (1, 'kr-first')`, schema)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.ExecContext(ctx, `SELECT pg_advisory_unlock(`+installLockKey+`)`, schema); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-done; r.err != nil || r.out != "mismatch\n" {
+		t.Fatalf("after the lock is released the claim sees the holder's: %+v", r)
 	}
 }

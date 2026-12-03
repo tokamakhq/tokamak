@@ -151,18 +151,18 @@ func TestDatabaseComponentsAreEscaped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(cfg.DatabaseURL)
+	u, err := url.Parse(cfg.AuthDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pw, _ := u.User.Password()
 	if u.Host != "lite-db:5432" || u.Path != "/tokamak" || u.User.Username() != "tokamak" || pw != " p/a@s:s?#% " || u.Query().Get("sslmode") != "disable" {
-		t.Fatalf("dsn %q parsed as host %q path %q password %q", cfg.DatabaseURL, u.Host, u.Path, pw)
+		t.Fatalf("dsn %q parsed as host %q path %q password %q", cfg.AuthDatabaseURL, u.Host, u.Path, pw)
 	}
 	// A full URL wins over components.
 	cfg, err = LoadConfig(env(map[string]string{"TOKAMAK_LITE_DATABASE_URL": "postgres://a:b@x/y", "TOKAMAK_LITE_DB_HOST": "lite-db"}))
-	if err != nil || cfg.DatabaseURL != "postgres://a:b@x/y" {
-		t.Fatalf("url: %v %q", err, cfg.DatabaseURL)
+	if err != nil || cfg.AuthDatabaseURL != "postgres://a:b@x:5432/y" || cfg.CoreDatabaseURL != "postgres://a:b@x:5432/y" {
+		t.Fatalf("url: %v %q", err, cfg.AuthDatabaseURL)
 	}
 	for name, m := range map[string]map[string]string{
 		"no name":     {"TOKAMAK_LITE_DB_HOST": "h", "TOKAMAK_LITE_DB_USER": "u"},
@@ -1128,6 +1128,7 @@ func TestMissingSiteDirectoriesFailStartup(t *testing.T) {
 		t.Fatalf("missing app directory: %v", err)
 	}
 	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, "index.html"), []byte("APP"), 0o644)
 	missingDocs := filepath.Join(t.TempDir(), "no-such-docs")
 	if _, err := WebSite(root, missingDocs).Handler(http.NotFoundHandler()); err == nil || !strings.Contains(err.Error(), missingDocs) {
 		t.Fatalf("missing docs directory: %v", err)
@@ -1364,5 +1365,257 @@ func TestUserCommandRefusesAnAbsentClaimTable(t *testing.T) {
 	calls, _ := os.ReadFile(filepath.Join(bin, "calls.log"))
 	if err == nil || !strings.Contains(err.Error(), "not been claimed") || strings.Contains(string(calls), "set-password") {
 		t.Fatalf("absent: %v, calls %q", err, calls)
+	}
+}
+
+func TestAnAppWithoutIndexIsRefused(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, "other.html"), []byte("x"), 0o644)
+	if _, err := AdminSite(root).Handler(http.NotFoundHandler()); err == nil || !strings.Contains(err.Error(), "no index.html") {
+		t.Fatalf("missing index: %v", err)
+	}
+	_ = os.Mkdir(filepath.Join(root, "index.html"), 0o755) // a directory is not an entry point
+	if _, err := AdminSite(root).Handler(http.NotFoundHandler()); err == nil {
+		t.Fatal("index.html as a directory was accepted")
+	}
+}
+
+func TestStaticRootsMustNotOverlapTheDataDirectory(t *testing.T) {
+	base := t.TempDir()
+	data := filepath.Join(base, "data")
+	app := filepath.Join(base, "app")
+	for _, d := range []string{data, filepath.Join(data, "public"), app, filepath.Join(app, "web"), filepath.Join(app, "admin"), filepath.Join(app, "docs")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := testConfig(t, map[string]string{
+		"TOKAMAK_LITE_DATA_DIR":   data,
+		"TOKAMAK_LITE_WEB_ROOT":   filepath.Join(app, "web"),
+		"TOKAMAK_LITE_ADMIN_ROOT": filepath.Join(app, "admin"),
+		"TOKAMAK_LITE_DOCS_ROOT":  filepath.Join(app, "docs"),
+	})
+	if err := CheckStaticRoots(cfg, nil); err != nil {
+		t.Fatalf("separate roots: %v", err)
+	}
+	for name, mutate := range map[string]func(*Config){
+		"web is the data dir":     func(c *Config) { c.WebRoot = data },
+		"admin inside data":       func(c *Config) { c.AdminRoot = filepath.Join(data, "public") },
+		"docs contains data":      func(c *Config) { c.DocsRoot = base },
+		"web through a dot alias": func(c *Config) { c.WebRoot = filepath.Join(data, "public", "..") },
+	} {
+		c := cfg
+		mutate(&c)
+		if err := CheckStaticRoots(c, nil); err == nil || !strings.Contains(err.Error(), "overlaps TOKAMAK_LITE_DATA_DIR") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A symlink alias of the data directory.
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(data, alias); err != nil {
+		t.Logf("symlinks unavailable, alias case skipped: %v", err)
+		return
+	}
+	c := cfg
+	c.WebRoot = alias
+	if err := CheckStaticRoots(c, nil); err == nil || !strings.Contains(err.Error(), "overlaps TOKAMAK_LITE_DATA_DIR") {
+		t.Errorf("symlink alias: %v", err)
+	}
+}
+
+func TestAuthAndCoreGetTheirOwnDatabaseLogins(t *testing.T) {
+	cfg, err := LoadConfig(env(map[string]string{
+		"TOKAMAK_LITE_DB_HOST":          "lite-db",
+		"TOKAMAK_LITE_DB_NAME":          "tokamak",
+		"TOKAMAK_LITE_DB_AUTH_USER":     "lite_auth",
+		"TOKAMAK_LITE_DB_AUTH_PASSWORD": "auth/pw:1",
+		"TOKAMAK_LITE_DB_CORE_USER":     "lite_core",
+		"TOKAMAK_LITE_DB_CORE_PASSWORD": "core pw@2",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := func(dsn string) (string, string) {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pw, _ := u.User.Password()
+		return u.User.Username(), pw
+	}
+	if u, p := login(cfg.AuthDatabaseURL); u != "lite_auth" || p != "auth/pw:1" {
+		t.Fatalf("auth login %s %s", u, p)
+	}
+	if u, p := login(cfg.CoreDatabaseURL); u != "lite_core" || p != "core pw@2" {
+		t.Fatalf("core login %s %s", u, p)
+	}
+	sec := testSecrets(t, testConfig(t, nil))
+	envOf := func(svc Service) map[string]string {
+		vars, _ := Environ(svc, cfg, sec, nil)
+		m := map[string]string{}
+		for _, kv := range vars {
+			k, v, _ := strings.Cut(kv, "=")
+			m[k] = v
+		}
+		return m
+	}
+	if envOf(Auth)["TOKAMAK_AUTH_DB_DSN"] != cfg.AuthDatabaseURL || envOf(Core)["TOKAMAK_CORE_DB_DSN"] != cfg.CoreDatabaseURL {
+		t.Fatal("each service must get its own login")
+	}
+	for _, kv := range LocalUserEnviron(cfg, sec, nil, nil) {
+		if strings.HasPrefix(kv, "TOKAMAK_AUTH_DB_DSN=") && kv != "TOKAMAK_AUTH_DB_DSN="+cfg.AuthDatabaseURL {
+			t.Fatal("auth-local-user must use auth's login")
+		}
+	}
+	// Per-service URLs override; a service with no login is refused.
+	cfg, err = LoadConfig(env(map[string]string{"TOKAMAK_LITE_DATABASE_URL": "postgres://s:s@x/y", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:c@x/y"}))
+	if err != nil || cfg.AuthDatabaseURL != "postgres://s:s@x:5432/y" || cfg.CoreDatabaseURL != "postgres://c:c@x:5432/y" {
+		t.Fatalf("per-service URL: %v %+v", err, cfg)
+	}
+	if _, err := LoadConfig(env(map[string]string{"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:a@x/y"})); err == nil || !strings.Contains(err.Error(), "CORE") {
+		t.Fatalf("missing core login: %v", err)
+	}
+}
+
+func TestStaticRootsMustNotOverlapEffectiveCoreStorage(t *testing.T) {
+	base := t.TempDir()
+	data := filepath.Join(base, "data")
+	app := filepath.Join(base, "app")
+	for _, d := range []string{data, filepath.Join(app, "web", "uploads"), filepath.Join(app, "admin"), filepath.Join(app, "docs"), filepath.Join(base, "elsewhere")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := testConfig(t, map[string]string{
+		"TOKAMAK_LITE_DATA_DIR":   data,
+		"TOKAMAK_LITE_BIN_DIR":    app,
+		"TOKAMAK_LITE_WEB_ROOT":   filepath.Join(app, "web"),
+		"TOKAMAK_LITE_ADMIN_ROOT": filepath.Join(app, "admin"),
+		"TOKAMAK_LITE_DOCS_ROOT":  filepath.Join(app, "docs"),
+	})
+	if err := CheckStaticRoots(cfg, nil); err != nil {
+		t.Fatalf("defaults under the data dir: %v", err)
+	}
+	for name, kv := range map[string]string{
+		"capture inside the web root":          "TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH=" + filepath.Join(app, "web", "uploads"),
+		"media not created yet, under docs":    "TOKAMAK_CORE_MEDIA_LOCAL_STORAGE_PATH=" + filepath.Join(app, "docs", "media", "new"),
+		"journal relative to core's directory": "TOKAMAK_CORE_USAGE_JOURNAL_DIR=" + filepath.Join("admin", "journal"),
+		"capture containing every root":        "TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH=" + base,
+	} {
+		key := strings.SplitN(kv, "=", 2)[0]
+		if err := CheckStaticRoots(cfg, []string{kv}); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := CheckStaticRoots(cfg, []string{"TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH=" + filepath.Join(base, "elsewhere")}); err != nil {
+		t.Errorf("an override outside every root is fine: %v", err)
+	}
+	// A symlink in the override that leads into a served root.
+	link := filepath.Join(base, "link-to-web")
+	if err := os.Symlink(filepath.Join(app, "web"), link); err != nil {
+		t.Logf("symlinks unavailable, alias case skipped: %v", err)
+		return
+	}
+	if err := CheckStaticRoots(cfg, []string{"TOKAMAK_CORE_MEDIA_LOCAL_STORAGE_PATH=" + filepath.Join(link, "media")}); err == nil {
+		t.Error("a symlinked override into a served root was accepted")
+	}
+}
+
+func TestAuthAndCoreMustShareOneDatabase(t *testing.T) {
+	base := map[string]string{
+		"TOKAMAK_LITE_DB_HOST": "lite-db", "TOKAMAK_LITE_DB_NAME": "tokamak",
+		"TOKAMAK_LITE_DB_AUTH_USER": "a", "TOKAMAK_LITE_DB_AUTH_PASSWORD": "pa",
+		"TOKAMAK_LITE_DB_CORE_USER": "c", "TOKAMAK_LITE_DB_CORE_PASSWORD": "pc",
+	}
+	if _, err := LoadConfig(env(base)); err != nil {
+		t.Fatalf("different logins, same database: %v", err)
+	}
+	ok := map[string]string{"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@LITE-DB/tokamak?sslmode=disable", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgresql://c:pc@lite-db:5432/tokamak?sslmode=disable"}
+	if _, err := LoadConfig(env(ok)); err != nil {
+		t.Fatalf("same target spelled differently: %v", err)
+	}
+	for name, m := range map[string]map[string]string{
+		"another database":                {"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/tokamak", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db/other"},
+		"another host":                    {"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/tokamak", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db2/tokamak"},
+		"another port":                    {"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/tokamak", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db:6432/tokamak"},
+		"another sslmode":                 {"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/tokamak?sslmode=require", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db/tokamak?sslmode=disable"},
+		"core URL over shared components": {"TOKAMAK_LITE_DB_HOST": "lite-db", "TOKAMAK_LITE_DB_NAME": "tokamak", "TOKAMAK_LITE_DB_USER": "u", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@elsewhere/tokamak"},
+	} {
+		if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "same database") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestEachDatabaseURLMustNameItsDatabase(t *testing.T) {
+	for name, m := range map[string]map[string]string{
+		"both omitted, different logins": {"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db"},
+		"both omitted with a slash":      {"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db/"},
+		"core omitted":                   {"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/tokamak", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db"},
+		"shared URL without a name":      {"TOKAMAK_LITE_DATABASE_URL": "postgres://u:p@db"},
+	} {
+		if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "names no database") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A dbname option names it too.
+	if _, err := LoadConfig(env(map[string]string{"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/?dbname=tokamak", "TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db/tokamak"})); err != nil {
+		t.Fatalf("dbname option: %v", err)
+	}
+}
+
+func TestATargetMismatchNamesFieldsNotValues(t *testing.T) {
+	_, err := LoadConfig(env(map[string]string{
+		"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db-one:5432/tokamak?sslmode=verify-full&sslpassword=TOPSECRET-A&application_name=x",
+		"TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db-two:6432/other?sslmode=require&sslpassword=TOPSECRET-B&application_name=x",
+	}))
+	if err == nil {
+		t.Fatal("mismatch accepted")
+	}
+	msg := err.Error()
+	for _, want := range []string{"host", "port", "database name", "option sslmode", "option sslpassword"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("missing %q in %q", want, msg)
+		}
+	}
+	for _, leak := range []string{"TOPSECRET", "db-one", "db-two", "verify-full", "require", "6432", "other", "pa@", "pc@", "application_name"} {
+		if strings.Contains(msg, leak) {
+			t.Errorf("the error reveals %q: %q", leak, msg)
+		}
+	}
+}
+
+func TestDatabaseURLsCannotRedirectTheirTarget(t *testing.T) {
+	for name, url := range map[string]string{
+		"dbname overrides the path": "postgres://u:p@db/tokamak?dbname=other",
+		"repeated dbname":           "postgres://u:p@db/?dbname=tokamak&dbname=other",
+		"host option":               "postgres://u:p@db/tokamak?host=elsewhere",
+		"hostaddr option":           "postgres://u:p@db/tokamak?hostaddr=10.0.0.9",
+		"port option":               "postgres://u:p@db/tokamak?port=6432",
+		"service option":            "postgres://u:p@db/tokamak?service=other",
+		"servicefile option":        "postgres://u:p@db/tokamak?servicefile=/tmp/x",
+		"multi-host authority":      "postgres://u:p@db1:5432,db2:5432/tokamak",
+		"login twice":               "postgres://u:p@db/tokamak?user=other",
+		"extra path segment":        "postgres://u:p@db/tokamak/x",
+	} {
+		if _, err := LoadConfig(env(map[string]string{"TOKAMAK_LITE_DATABASE_URL": url})); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// What the children receive is rebuilt from the validated target.
+	cfg, err := LoadConfig(env(map[string]string{
+		"TOKAMAK_LITE_AUTH_DATABASE_URL": "postgresql://a:pa@DB/?dbname=tokamak&sslmode=require",
+		"TOKAMAK_LITE_CORE_DATABASE_URL": "postgres://c:pc@db:5432/tokamak?sslmode=require",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AuthDatabaseURL != "postgres://a:pa@db:5432/tokamak?sslmode=require" || cfg.CoreDatabaseURL != "postgres://c:pc@db:5432/tokamak?sslmode=require" {
+		t.Fatalf("normalized: %q %q", cfg.AuthDatabaseURL, cfg.CoreDatabaseURL)
+	}
+	// A login given only as options is kept.
+	cfg, err = LoadConfig(env(map[string]string{"TOKAMAK_LITE_DATABASE_URL": "postgres://db/tokamak?user=u&password=p%2Fw"}))
+	if err != nil || cfg.AuthDatabaseURL != "postgres://u:p%2Fw@db:5432/tokamak" {
+		t.Fatalf("option login: %v %q", err, cfg.AuthDatabaseURL)
 	}
 }

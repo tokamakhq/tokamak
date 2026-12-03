@@ -54,7 +54,7 @@ func (s *Supervisor) Bootstrap(parent context.Context) error {
 			return err
 		}
 	}
-	s.logger.Printf("database %s", describeDSN(s.cfg.DatabaseURL))
+	s.logger.Printf("database %s", describeDSN(s.cfg.AuthDatabaseURL))
 	ctx, cancel := context.WithTimeout(parent, s.cfg.StartTimeout)
 	defer cancel()
 	timedOut := func(step string, err error) error {

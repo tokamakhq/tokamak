@@ -636,6 +636,37 @@ SELECT EXISTS (
 	return err
 }
 
+// ensurePlatformMemberTx is ensurePlatformMember inside the caller's
+// transaction (AssignTx: the same audited write, version bump and audit row),
+// so a new local account and its baseline commit together on the caller's
+// connection, without borrowing another one from the pool.
+func (s *Store) ensurePlatformMemberTx(ctx context.Context, tx *sql.Tx, userID int64) error {
+	principalID := strconv.FormatInt(userID, 10)
+	var hasPlatform bool
+	if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1 FROM rbac_assignments
+  WHERE principal_kind = 'user' AND principal_id = $1 AND scope_kind = 'platform'
+    AND (expires_at IS NULL OR expires_at > now())
+)`, principalID).Scan(&hasPlatform); err != nil {
+		return fmt.Errorf("check platform baseline: %w", err)
+	}
+	if hasPlatform {
+		return nil
+	}
+	roleID, err := systemRoleIDOn(ctx, tx, "platform", "member")
+	if err != nil {
+		return err
+	}
+	_, err = s.AssignTx(ctx, tx, rbac.AssignInput{
+		PrincipalKind: rbac.PrincipalKindUser,
+		PrincipalID:   principalID,
+		RoleID:        roleID,
+		ScopeKind:     "platform",
+	})
+	return err
+}
+
 func (s *Store) StoreRefreshToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) error {
 	if s == nil {
 		return ErrNoCredential

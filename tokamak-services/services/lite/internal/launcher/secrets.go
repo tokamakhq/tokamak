@@ -97,11 +97,20 @@ func LoadSecrets(path string, getenv func(string) string, freshDatabase func() e
 	if info, err := os.Stat(dataDir); err != nil || !info.IsDir() {
 		return Secrets{}, fmt.Errorf("data directory %s does not exist: mount a volume there (the Compose file mounts lite-data at /data) or create it before starting Tokamak Lite; Lite does not create it", dataDir)
 	}
+	// Before anything is created or published: the secrets directory, the
+	// lock and lite.env must physically live inside the data directory, so a
+	// symlink cannot place the keys in a served tree or another volume.
+	if err := secretsInsideDataDir(path, dataDir); err != nil {
+		return Secrets{}, err
+	}
 	unlock, err := lockFile(path + ".lock")
 	if err != nil {
 		return Secrets{}, err
 	}
 	defer unlock()
+	if err := secretsInsideDataDir(path, dataDir); err != nil {
+		return Secrets{}, err
+	}
 	s, _, err := loadSecrets(path, getenv, true, freshDatabase)
 	if err != nil {
 		return Secrets{}, err
@@ -115,6 +124,34 @@ func LoadSecrets(path string, getenv func(string) string, freshDatabase func() e
 		return Secrets{}, fmt.Errorf("sync secrets directory: %w", err)
 	}
 	return s, nil
+}
+
+// secretsInsideDataDir refuses a secrets directory, lock file or lite.env
+// that resolves (through symlinks) outside the resolved data directory.
+// Paths that do not exist yet are checked through their nearest existing
+// ancestor.
+func secretsInsideDataDir(path, dataDir string) error {
+	data, err := filepath.EvalSymlinks(dataDir)
+	if err != nil {
+		return fmt.Errorf("resolve the data directory %s: %w", dataDir, err)
+	}
+	// lite.env and its lock are Lite's own files: never symlinks, even
+	// dangling ones, whose targets would not resolve to be checked.
+	for _, p := range []string{path + ".lock", path} {
+		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink: the secrets must be regular files inside the data directory %s (remove the symlink)", p, dataDir)
+		}
+	}
+	for _, p := range []string{filepath.Dir(path), path + ".lock", path} {
+		resolved, err := resolveExisting(p)
+		if err != nil {
+			return fmt.Errorf("resolve %s: %w", p, err)
+		}
+		if !within(resolved, data) {
+			return fmt.Errorf("%s resolves to %s, outside the data directory %s: the secrets must live inside it (remove the symlink)", p, resolved, dataDir)
+		}
+	}
+	return nil
 }
 
 // syncUpTo syncs dir and each ancestor up to and including root (or the
@@ -139,7 +176,14 @@ var syncDirFn = syncDir
 // ReadSecrets loads already-initialized secrets without generating any. It
 // is for the user command, which must never create the install's keys: a
 // secrets file that is missing or incomplete is an error.
+//
+// It applies the same placement rules as LoadSecrets (inside the data
+// directory, no symlinked lite.env or lock, a regular private file) without
+// creating anything.
 func ReadSecrets(path string, getenv func(string) string) (Secrets, error) {
+	if err := secretsInsideDataDir(path, filepath.Dir(filepath.Dir(path))); err != nil {
+		return Secrets{}, err
+	}
 	s, _, err := loadSecrets(path, getenv, false, nil)
 	return s, err
 }
@@ -227,9 +271,13 @@ func lockFile(path string) (func(), error) {
 	if err := mkdirDurable(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|secretOpenFlags, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("lock secrets: %w", err)
+		return nil, fmt.Errorf("lock secrets: %s must be a regular file: %w", path, err)
+	}
+	if err := requireRegular(f, path); err != nil {
+		_ = f.Close()
+		return nil, err
 	}
 	deadline := time.Now().Add(lockWait)
 	for {
@@ -307,16 +355,38 @@ func (s Secrets) validate() error {
 	return nil
 }
 
+// requireRegular checks the opened file itself (fstat), so what is read is
+// what was checked.
+func requireRegular(f *os.File, path string) error {
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file (%s): the secrets must be regular files inside the data directory", path, info.Mode().Type())
+	}
+	return nil
+}
+
 func readEnvFile(path string) (map[string]string, error) {
 	out := map[string]string{}
-	f, err := os.Open(path)
+	// Used by startup and by the user command alike: never follows a
+	// symlink, never blocks on a FIFO, and reads only a regular file.
+	f, err := os.OpenFile(path, os.O_RDONLY|secretOpenFlags, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read secrets: %w", err)
+		return nil, fmt.Errorf("read secrets: %s must be a regular file inside the data directory: %w", path, err)
 	}
 	defer f.Close()
+	if err := requireRegular(f, path); err != nil {
+		return nil, err
+	}
+	// The keys stay private even when the file was restored by hand.
+	if info, err := f.Stat(); err == nil && checkPrivateMode && info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s is readable or writable by group or others (mode %04o): restrict it with `chmod 600 %s` (and keep its owner the user Tokamak Lite runs as), then start again", path, info.Mode().Perm(), path)
+	}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())

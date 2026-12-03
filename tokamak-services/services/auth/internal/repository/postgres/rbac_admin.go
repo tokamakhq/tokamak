@@ -193,11 +193,58 @@ func (s *Store) Assign(ctx context.Context, in rbac.AssignInput) (rbac.Assignmen
 	if s == nil {
 		return rbac.Assignment{}, ErrNoCredential
 	}
+	var assignment rbac.Assignment
+	if err := s.withVersionBump(ctx, "auth rbac assign", func(tx *sql.Tx) error {
+		var err error
+		assignment, err = assignInTx(ctx, tx, in)
+		return err
+	}); err != nil {
+		return rbac.Assignment{}, err
+	}
+	s.recordAudit(ctx, assignmentAuditEntry(in, assignment))
+	return assignment, nil
+}
+
+// AssignTx is Assign inside the caller's transaction: the same checks and
+// upsert, the same rbac_meta version bump and the same audit row, all
+// committed (or rolled back) with the caller's other writes. Unlike Assign,
+// whose audit row is best-effort after its own commit, a failed audit write
+// here fails the transaction.
+func (s *Store) AssignTx(ctx context.Context, tx *sql.Tx, in rbac.AssignInput) (rbac.Assignment, error) {
+	if s == nil {
+		return rbac.Assignment{}, ErrNoCredential
+	}
+	assignment, err := assignInTx(ctx, tx, in)
+	if err != nil {
+		return rbac.Assignment{}, err
+	}
+	if err := bumpRBACVersion(ctx, tx); err != nil {
+		return rbac.Assignment{}, err
+	}
+	if err := insertAudit(ctx, tx, assignmentAuditEntry(in, assignment)); err != nil {
+		return rbac.Assignment{}, fmt.Errorf("record assignment audit: %w", err)
+	}
+	return assignment, nil
+}
+
+func assignmentAuditEntry(in rbac.AssignInput, assignment rbac.Assignment) auditEntry {
+	return auditEntry{Action: "assignment.create", TargetKind: "assignment", TargetID: assignment.ID,
+		ActorID: in.GrantedByUserID,
+		After: jsonObject(map[string]any{
+			"principal_kind": string(in.PrincipalKind), "principal_id": in.PrincipalID,
+			"role_id": in.RoleID, "scope_kind": in.ScopeKind,
+		})}
+}
+
+// assignInTx validates and upserts one assignment in tx. It is the single
+// implementation behind Assign and AssignTx; the callers add the version
+// bump and the audit row.
+func assignInTx(ctx context.Context, tx *sql.Tx, in rbac.AssignInput) (rbac.Assignment, error) {
 	publicID := newRBACPublicID("rba")
 
 	// Confirm role exists and matches scope kind.
 	var roleScope, roleName string
-	err := s.db.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 SELECT scope_kind, name FROM rbac_role_definitions WHERE id = $1`, in.RoleID).Scan(&roleScope, &roleName)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -253,7 +300,7 @@ SELECT scope_kind, name FROM rbac_role_definitions WHERE id = $1`, in.RoleID).Sc
 		// r.is_system (lockScopeOwners). A custom role a tenant happens to
 		// name "owner" is not a recovery role and must stay expirable.
 		var isRecoveryRole bool
-		if err := s.db.QueryRowContext(ctx, `
+		if err := tx.QueryRowContext(ctx, `
 SELECT (r.name = 'owner' AND r.is_system)
     OR ($2 = 'platform' AND EXISTS (
           SELECT 1
@@ -297,24 +344,13 @@ RETURNING id, public_id, principal_kind, principal_id, role_id, scope_kind, scop
           organization_id, granted_by_user_id, granted_at, expires_at`
 	}
 	var assignment rbac.Assignment
-	if err := s.withVersionBump(ctx, "auth rbac assign", func(tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, upsert,
-			publicID, string(in.PrincipalKind), in.PrincipalID, in.RoleID, in.ScopeKind, in.ScopeID,
-			in.OrganizationID, in.GrantedByUserID, in.ExpiresAt,
-		)
-		if err := scanAssignmentRow(row, &assignment); err != nil {
-			return fmt.Errorf("upsert auth rbac assignment: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return rbac.Assignment{}, err
+	row := tx.QueryRowContext(ctx, upsert,
+		publicID, string(in.PrincipalKind), in.PrincipalID, in.RoleID, in.ScopeKind, in.ScopeID,
+		in.OrganizationID, in.GrantedByUserID, in.ExpiresAt,
+	)
+	if err := scanAssignmentRow(row, &assignment); err != nil {
+		return rbac.Assignment{}, fmt.Errorf("upsert auth rbac assignment: %w", err)
 	}
-	s.recordAudit(ctx, auditEntry{Action: "assignment.create", TargetKind: "assignment", TargetID: assignment.ID,
-		ActorID: in.GrantedByUserID,
-		After: jsonObject(map[string]any{
-			"principal_kind": string(in.PrincipalKind), "principal_id": in.PrincipalID,
-			"role_id": in.RoleID, "scope_kind": in.ScopeKind,
-		})})
 	return assignment, nil
 }
 
@@ -557,14 +593,23 @@ func (s *Store) withVersionBump(ctx context.Context, label string, fn func(tx *s
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHERE id = 1`); err != nil {
-		return fmt.Errorf("bump auth rbac version: %w", err)
+	if err := bumpRBACVersion(ctx, tx); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit %s: %w", label, err)
 	}
 	tx = nil
+	return nil
+}
+
+// bumpRBACVersion advances rbac_meta.schema_version in tx, so cached
+// permission snapshots are invalidated when tx commits.
+func bumpRBACVersion(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHERE id = 1`); err != nil {
+		return fmt.Errorf("bump auth rbac version: %w", err)
+	}
 	return nil
 }
 

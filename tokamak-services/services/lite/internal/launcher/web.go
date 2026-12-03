@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -162,6 +163,14 @@ func (s Site) Handler(api http.Handler) (http.Handler, error) {
 	app, err := os.OpenRoot(s.Root)
 	if err != nil {
 		return nil, fmt.Errorf("open the app directory %s: %w", s.Root, err)
+	}
+	// The app's entry point must be there: without it every route would be
+	// a 404 behind a healthy-looking listener.
+	if f, _, ok := openFile(app, "/index.html"); ok {
+		_ = f.Close()
+	} else {
+		_ = app.Close()
+		return nil, fmt.Errorf("the app directory %s has no index.html", s.Root)
 	}
 	h := &siteHandler{Site: s, api: api, app: app}
 	if s.DocsRoot != "" {
@@ -338,6 +347,100 @@ func (h *siteHandler) serveDocs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.NotFound(w, r)
+}
+
+// privateStorageKeys are core's storage settings. The operator may point
+// them anywhere (they are not launcher-owned), so the effective values are
+// what CheckStaticRoots compares, not Lite's defaults.
+var privateStorageKeys = []string{
+	"TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH",
+	"TOKAMAK_CORE_MEDIA_LOCAL_STORAGE_PATH",
+	"TOKAMAK_CORE_USAGE_JOURNAL_DIR",
+}
+
+// CheckStaticRoots refuses a served directory that is, contains or lies
+// inside private storage: the data directory (secrets) and core's
+// effective capture, media and usage-journal paths, after operator
+// overrides in parent (the process environment). Paths are compared with
+// symlinks resolved (for a path that does not exist yet, its nearest
+// existing ancestor), and a relative core path is taken relative to core's
+// working directory, BinDir. os.Root confines requests to a root; this keeps
+// private data out of every root.
+func CheckStaticRoots(cfg Config, parent []string) error {
+	type place struct{ name, path string }
+	private := []place{
+		{"TOKAMAK_LITE_DATA_DIR", cfg.DataDir},
+		{"the secrets directory", filepath.Dir(cfg.SecretsPath())},
+	}
+	coreEnv, _ := Environ(Core, cfg, Secrets{}, parent)
+	for _, kv := range coreEnv {
+		k, v, _ := strings.Cut(kv, "=")
+		for _, key := range privateStorageKeys {
+			if k == key && v != "" {
+				if !filepath.IsAbs(v) {
+					v = filepath.Join(cfg.BinDir, v)
+				}
+				private = append(private, place{key, v})
+			}
+		}
+	}
+	for i, p := range private {
+		resolved, err := resolveExisting(p.path)
+		if err != nil {
+			return fmt.Errorf("%s: resolve %s: %w", p.name, p.path, err)
+		}
+		private[i].path = resolved
+	}
+	for _, r := range []place{
+		{"TOKAMAK_LITE_WEB_ROOT", cfg.WebRoot},
+		{"TOKAMAK_LITE_ADMIN_ROOT", cfg.AdminRoot},
+		{"TOKAMAK_LITE_DOCS_ROOT", cfg.DocsRoot},
+	} {
+		resolved, err := filepath.EvalSymlinks(r.path)
+		if err != nil {
+			return fmt.Errorf("%s: resolve %s: %w", r.name, r.path, err)
+		}
+		for _, p := range private {
+			if within(resolved, p.path) || within(p.path, resolved) {
+				return fmt.Errorf("%s (%s) overlaps %s (%s): a served directory must not contain or sit inside Lite's private data", r.name, r.path, p.name, p.path)
+			}
+		}
+	}
+	return nil
+}
+
+// resolveExisting resolves symlinks in path; for a path that does not exist
+// yet, it resolves the nearest existing ancestor and appends the rest.
+func resolveExisting(path string) (string, error) {
+	path = filepath.Clean(path)
+	var rest []string
+	for p := path; ; {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			for i := len(rest) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, rest[i])
+			}
+			return resolved, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return path, nil
+		}
+		rest = append(rest, filepath.Base(p))
+		p = parent
+	}
+}
+
+// within reports whether path is dir or lies below it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
 }
 
 // ShutdownServers drains every server at once under ctx and returns when all

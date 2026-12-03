@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -35,21 +36,26 @@ const (
 
 // Config is the launcher's own configuration, read from TOKAMAK_LITE_*.
 type Config struct {
-	DatabaseURL    string
-	PublicURL      string // customer app and API, e.g. https://tokamak.example.com
-	AdminPublicURL string // platform console, e.g. https://admin.tokamak.example.com
-	WebPort        int
-	AdminPort      int
-	DataDir        string
-	BinDir         string
-	WebRoot        string
-	AdminRoot      string
-	DocsRoot       string
-	Environment    string // dev or prod, handed to every service
-	AdminEmail     string
-	AdminPassword  string
-	AdminName      string
-	StartTimeout   time.Duration
+	// AuthDatabaseURL and CoreDatabaseURL are the two services' database
+	// logins. Compose gives each its own role owning only its own schema,
+	// so core's process cannot read or change auth's tables; a single URL
+	// for both is still accepted outside Compose.
+	AuthDatabaseURL string
+	CoreDatabaseURL string
+	PublicURL       string // customer app and API, e.g. https://tokamak.example.com
+	AdminPublicURL  string // platform console, e.g. https://admin.tokamak.example.com
+	WebPort         int
+	AdminPort       int
+	DataDir         string
+	BinDir          string
+	WebRoot         string
+	AdminRoot       string
+	DocsRoot        string
+	Environment     string // dev or prod, handed to every service
+	AdminEmail      string
+	AdminPassword   string
+	AdminName       string
+	StartTimeout    time.Duration
 	// TrustedProxies are the peers (a TLS terminator in front of Lite) whose
 	// X-Forwarded-* headers the front door passes on. Empty by default:
 	// forwarding metadata from anyone else is replaced by what the
@@ -66,7 +72,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return def
 	}
 	cfg := Config{
-		DatabaseURL:   get("TOKAMAK_LITE_DATABASE_URL", ""),
 		DataDir:       get("TOKAMAK_LITE_DATA_DIR", "/data"),
 		BinDir:        get("TOKAMAK_LITE_BIN_DIR", "/app"),
 		AdminEmail:    strings.ToLower(get("TOKAMAK_LITE_ADMIN_EMAIL", "")),
@@ -98,10 +103,11 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		}
 	}
 
-	if cfg.DatabaseURL == "" && get("TOKAMAK_LITE_DB_HOST", "") != "" {
-		if cfg.DatabaseURL, err = databaseURL(get, getenv); err != nil {
-			return Config{}, err
-		}
+	if cfg.AuthDatabaseURL, err = serviceDatabaseURL("AUTH", get, getenv); err != nil {
+		return Config{}, err
+	}
+	if cfg.CoreDatabaseURL, err = serviceDatabaseURL("CORE", get, getenv); err != nil {
+		return Config{}, err
 	}
 	if cfg.WebPort, err = port(get("TOKAMAK_LITE_WEB_PORT", "8080")); err != nil {
 		return Config{}, fmt.Errorf("TOKAMAK_LITE_WEB_PORT: %w", err)
@@ -134,17 +140,28 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			cfg.Environment = "dev"
 		}
 	}
+	if err := cfg.normalizeDatabases(); err != nil {
+		return Config{}, err
+	}
 	return cfg, cfg.validate()
 }
 
 // databaseURL builds the PostgreSQL URL from TOKAMAK_LITE_DB_* components,
 // escaping each one, so a password may contain any character.
-func databaseURL(get func(key, def string) string, getenv func(string) string) (string, error) {
+//
+// svc is AUTH or CORE. The login is TOKAMAK_LITE_DB_<svc>_USER and
+// TOKAMAK_LITE_DB_<svc>_PASSWORD, or, when the service-specific user is
+// unset, the shared TOKAMAK_LITE_DB_USER and TOKAMAK_LITE_DB_PASSWORD.
+func databaseURL(svc string, get func(key, def string) string, getenv func(string) string) (string, error) {
 	host := get("TOKAMAK_LITE_DB_HOST", "")
 	name := get("TOKAMAK_LITE_DB_NAME", "")
-	user := get("TOKAMAK_LITE_DB_USER", "")
+	userKey, passKey := "TOKAMAK_LITE_DB_"+svc+"_USER", "TOKAMAK_LITE_DB_"+svc+"_PASSWORD"
+	if get(userKey, "") == "" {
+		userKey, passKey = "TOKAMAK_LITE_DB_USER", "TOKAMAK_LITE_DB_PASSWORD"
+	}
+	user := get(userKey, "")
 	if name == "" || user == "" {
-		return "", errors.New("TOKAMAK_LITE_DB_HOST needs TOKAMAK_LITE_DB_NAME and TOKAMAK_LITE_DB_USER")
+		return "", fmt.Errorf("TOKAMAK_LITE_DB_HOST needs TOKAMAK_LITE_DB_NAME and TOKAMAK_LITE_DB_%s_USER (or TOKAMAK_LITE_DB_USER)", svc)
 	}
 	p, err := strconv.Atoi(get("TOKAMAK_LITE_DB_PORT", "5432"))
 	if err != nil || p < 1 || p > 65535 {
@@ -163,12 +180,28 @@ func databaseURL(get func(key, def string) string, getenv func(string) string) (
 		RawQuery: url.Values{"sslmode": {mode}}.Encode(),
 	}
 	// The password is read untrimmed: leading or trailing spaces are legal.
-	if pw := getenv("TOKAMAK_LITE_DB_PASSWORD"); pw != "" {
+	if pw := getenv(passKey); pw != "" {
 		u.User = url.UserPassword(user, pw)
 	} else {
 		u.User = url.User(user)
 	}
 	return u.String(), nil
+}
+
+// serviceDatabaseURL resolves one service's database URL:
+// TOKAMAK_LITE_<svc>_DATABASE_URL, else TOKAMAK_LITE_DATABASE_URL (shared),
+// else the TOKAMAK_LITE_DB_* components.
+func serviceDatabaseURL(svc string, get func(key, def string) string, getenv func(string) string) (string, error) {
+	if v := get("TOKAMAK_LITE_"+svc+"_DATABASE_URL", ""); v != "" {
+		return v, nil
+	}
+	if v := get("TOKAMAK_LITE_DATABASE_URL", ""); v != "" {
+		return v, nil
+	}
+	if get("TOKAMAK_LITE_DB_HOST", "") == "" {
+		return "", nil
+	}
+	return databaseURL(svc, get, getenv)
 }
 
 // canonicalOrigin reduces a public URL to the browser origin it names:
@@ -297,13 +330,154 @@ func port(raw string) (int, error) {
 	return p, nil
 }
 
+// dbTarget is what a PostgreSQL URL connects to, without its credentials:
+// lowercase host, explicit port (5432 by default), the database name (from
+// the path, or a dbname option) and every other connection option.
+type dbTarget struct {
+	host, port, name string
+	options          url.Values
+}
+
+// targetOptions are connection options that would choose another server or
+// database than the URL's host, port and path. They are refused in the
+// query (a URL that sets one would connect somewhere the checks never saw),
+// except dbname given alone, without a path.
+var targetOptions = []string{"host", "hostaddr", "port", "dbname", "service", "servicefile"}
+
+// parseDBTarget reads a PostgreSQL URL into its target and its login,
+// refusing any ambiguity about where it connects: a database given both in
+// the path and as dbname, a repeated dbname, a multi-host authority, a
+// target-changing option, or a login given both in the authority and as a
+// user/password option.
+func parseDBTarget(dsn string) (dbTarget, *url.Userinfo, error) {
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return dbTarget{}, nil, errors.New("not a valid URL")
+	}
+	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return dbTarget{}, nil, errors.New("must be a postgres:// URL")
+	}
+	if u.Host == "" || strings.Contains(u.Host, ",") {
+		return dbTarget{}, nil, errors.New("must name exactly one host")
+	}
+	q := u.Query()
+	t := dbTarget{host: strings.ToLower(u.Hostname()), port: u.Port()}
+	if t.port == "" {
+		t.port = "5432"
+	}
+	t.name = strings.TrimPrefix(u.Path, "/")
+	if strings.Contains(t.name, "/") {
+		return dbTarget{}, nil, errors.New("has more than one path segment")
+	}
+	if names := q["dbname"]; len(names) > 0 {
+		if len(names) > 1 || t.name != "" {
+			return dbTarget{}, nil, errors.New("names its database more than once (path and dbname, or repeated dbname)")
+		}
+		t.name = names[0]
+	}
+	for _, k := range targetOptions {
+		if k != "dbname" && q.Has(k) {
+			return dbTarget{}, nil, fmt.Errorf("sets the connection option %q; give the server only as the URL's host and port", k)
+		}
+	}
+	login := u.User
+	if q.Has("user") || q.Has("password") {
+		if login != nil || len(q["user"]) > 1 || len(q["password"]) > 1 {
+			return dbTarget{}, nil, errors.New("gives its login more than once (in the URL and as user/password options)")
+		}
+		if q.Get("password") != "" {
+			login = url.UserPassword(q.Get("user"), q.Get("password"))
+		} else {
+			login = url.User(q.Get("user"))
+		}
+	}
+	for _, k := range []string{"user", "password", "dbname"} {
+		q.Del(k)
+	}
+	t.options = q
+	return t, login, nil
+}
+
+// dsn rebuilds a connection URL from a validated target and a login: the
+// only form a child ever receives, so what it connects to is exactly what
+// was checked.
+func (t dbTarget) dsn(login *url.Userinfo) string {
+	u := url.URL{
+		Scheme:   "postgres",
+		User:     login,
+		Host:     net.JoinHostPort(t.host, t.port),
+		Path:     "/" + t.name,
+		RawQuery: t.options.Encode(),
+	}
+	return u.String()
+}
+
+// normalizeDatabases validates both services' database URLs and replaces
+// them with normalized ones rebuilt from the validated target. The two may
+// differ only in their logins: freshness, the keyring claim and the user
+// command all go through auth's connection, so core must be on that very
+// database, or it would migrate and write another install's data with these
+// keys. Errors name fields, never values (options can hold credentials).
+func (c *Config) normalizeDatabases() error {
+	targets := map[string]dbTarget{}
+	logins := map[string]*url.Userinfo{}
+	for svc, dsn := range map[string]string{"AUTH": c.AuthDatabaseURL, "CORE": c.CoreDatabaseURL} {
+		if dsn == "" {
+			return fmt.Errorf("no database for %s: set TOKAMAK_LITE_DB_HOST, TOKAMAK_LITE_DB_NAME and TOKAMAK_LITE_DB_%s_USER / TOKAMAK_LITE_DB_%s_PASSWORD (or a shared TOKAMAK_LITE_DB_USER / TOKAMAK_LITE_DB_PASSWORD), or TOKAMAK_LITE_%s_DATABASE_URL / TOKAMAK_LITE_DATABASE_URL", svc, svc, svc, svc)
+		}
+		t, login, err := parseDBTarget(dsn)
+		if err != nil {
+			return fmt.Errorf("the %s database URL %v", svc, err)
+		}
+		// PostgreSQL would otherwise default the database to the login
+		// name, which differs between the two logins.
+		if t.name == "" {
+			return fmt.Errorf("the %s database URL names no database: set TOKAMAK_LITE_DB_NAME, or a database in the URL path", svc)
+		}
+		targets[svc], logins[svc] = t, login
+	}
+	if diff := targets["AUTH"].differences(targets["CORE"]); len(diff) > 0 {
+		return fmt.Errorf("the auth and core database URLs must name the same database and differ only in user and password; they differ in: %s", strings.Join(diff, ", "))
+	}
+	c.AuthDatabaseURL = targets["AUTH"].dsn(logins["AUTH"])
+	c.CoreDatabaseURL = targets["CORE"].dsn(logins["CORE"])
+	return nil
+}
+
+// differences names the fields and option keys in which two targets differ:
+// never their values, which can hold credentials (sslpassword, for one).
+func (t dbTarget) differences(o dbTarget) []string {
+	var diff []string
+	if t.host != o.host {
+		diff = append(diff, "host")
+	}
+	if t.port != o.port {
+		diff = append(diff, "port")
+	}
+	if t.name != o.name {
+		diff = append(diff, "database name")
+	}
+	keys := map[string]bool{}
+	for k := range t.options {
+		keys[k] = true
+	}
+	for k := range o.options {
+		keys[k] = true
+	}
+	var opts []string
+	for k := range keys {
+		if strings.Join(t.options[k], "\x00") != strings.Join(o.options[k], "\x00") {
+			opts = append(opts, k)
+		}
+	}
+	sort.Strings(opts)
+	for _, k := range opts {
+		diff = append(diff, "option "+k)
+	}
+	return diff
+}
+
 func (c Config) validate() error {
-	if c.DatabaseURL == "" {
-		return errors.New("set TOKAMAK_LITE_DATABASE_URL (postgres://user:password@host:5432/db?sslmode=disable) or TOKAMAK_LITE_DB_HOST, TOKAMAK_LITE_DB_NAME, TOKAMAK_LITE_DB_USER and TOKAMAK_LITE_DB_PASSWORD")
-	}
-	if u, err := url.Parse(c.DatabaseURL); err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
-		return errors.New("TOKAMAK_LITE_DATABASE_URL must be a postgres:// URL")
-	}
 	// Both origins are canonical here, so equal strings are the same origin.
 	if c.PublicURL == c.AdminPublicURL {
 		return errors.New("TOKAMAK_LITE_ADMIN_PUBLIC_URL must differ from TOKAMAK_LITE_PUBLIC_URL: the console is a separate origin")

@@ -759,20 +759,33 @@ type auditEntry struct {
 // caller — but the gap is logged so operators can see audit coverage erode
 // instead of discovering it during an investigation.
 func (s *Store) recordAudit(ctx context.Context, entry auditEntry) {
+	if err := insertAudit(ctx, s.db, entry); err != nil {
+		log.Warn().Err(err).Str("action", entry.Action).Str("target_kind", entry.TargetKind).
+			Int64("target_id", entry.TargetID).Msg("rbac audit row write failed — mutation committed without audit")
+	}
+}
+
+// auditExecer is a pool or a transaction.
+type auditExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// insertAudit writes one audit row through exec: the pool for recordAudit's
+// best-effort trail, or the mutation's own transaction (AssignTx), where the
+// row commits or rolls back with the change it describes.
+func insertAudit(ctx context.Context, exec auditExecer, entry auditEntry) error {
 	actorKind := "system"
 	if entry.ActorID != nil && *entry.ActorID > 0 {
 		actorKind = "user"
 	} else {
 		entry.ActorID = nil
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 INSERT INTO rbac_audit_log (actor_kind, actor_id, action, target_kind, target_id, before, after, reason)
 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))`,
 		actorKind, entry.ActorID, entry.Action, entry.TargetKind, entry.TargetID,
-		nullableJSON(entry.Before), nullableJSON(entry.After), strings.TrimSpace(entry.Reason)); err != nil {
-		log.Warn().Err(err).Str("action", entry.Action).Str("target_kind", entry.TargetKind).
-			Int64("target_id", entry.TargetID).Msg("rbac audit row write failed — mutation committed without audit")
-	}
+		nullableJSON(entry.Before), nullableJSON(entry.After), strings.TrimSpace(entry.Reason))
+	return err
 }
 
 // AuditLogQuery filters the audit list.

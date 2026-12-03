@@ -13,6 +13,7 @@ import (
 
 	"tokamak/auth/internal/domain/identity"
 	"tokamak/auth/internal/domain/localpassword"
+	"tokamak/auth/internal/domain/passwordauth"
 	"tokamak/auth/internal/domain/rbac"
 )
 
@@ -251,10 +252,8 @@ func bootstrapInput(t *testing.T, store *Store, email, password string) Bootstra
 	if err != nil {
 		t.Fatal(err)
 	}
-	return BootstrapAdminInput{Email: email, Hash: h, Approve: func(ctx context.Context, email string) error {
-		_, err := store.EnsureApprovedInvite(ctx, fmt.Sprintf("inv_boot_%d", time.Now().UnixNano()), email, 0)
-		return err
-	}}
+	_ = store
+	return BootstrapAdminInput{Email: email, Hash: h, InviteID: fmt.Sprintf("inv_boot_%d", time.Now().UnixNano())}
 }
 
 // isPlatformOwner checks for the platform Owner role exactly (Admin is not Owner).
@@ -884,12 +883,12 @@ func TestWithLockedLocalAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.WithLockedLocalAccount(ctx, "ann@example.com", ann.ID+1000, func(context.Context) error { return nil }); !errors.Is(err, ErrLocalAccountChanged) {
+	if err := store.WithLockedLocalAccount(ctx, "ann@example.com", ann.ID+1000, func(context.Context, *sql.Tx) error { return nil }); !errors.Is(err, ErrLocalAccountChanged) {
 		t.Fatalf("an account the address does not resolve to is refused: %v", err)
 	}
 
 	renamed := make(chan error, 1)
-	err = store.WithLockedLocalAccount(ctx, "ANN@example.com", ann.ID, func(context.Context) error {
+	err = store.WithLockedLocalAccount(ctx, "ANN@example.com", ann.ID, func(context.Context, *sql.Tx) error {
 		go func() {
 			_, err := store.db.ExecContext(ctx, `UPDATE users SET email = 'ann.renamed@example.com' WHERE id = $1`, ann.ID)
 			renamed <- err
@@ -913,15 +912,14 @@ func TestWithLockedLocalAccount(t *testing.T) {
 
 	// A competing writer that would give a second account the address (a new
 	// account, or another account renamed to it) waits until BOTH real writes
-	// (approval and the audited Owner grant, on their own sessions) have
-	// finished and the binding is released. The writes themselves do not
-	// deadlock against the users table lock.
+	// (approval and the audited Owner grant, in the locking transaction) have
+	// committed and the binding is released.
 	bob, err := store.UpsertUser(ctx, identity.ExternalIdentity{Provider: "keycloak", Issuer: "https://id.example.com/realms/x", Subject: "kc-bob", Email: "bob@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	competing := make(chan error, 2)
-	err = store.WithLockedLocalAccount(ctx, "ann@example.com", ann.ID, func(ctx context.Context) error {
+	err = store.WithLockedLocalAccount(ctx, "ann@example.com", ann.ID, func(ctx context.Context, tx *sql.Tx) error {
 		go func() {
 			_, err := store.UpsertUser(context.Background(), identity.ExternalIdentity{Provider: "keycloak", Issuer: "https://id.example.com/realms/x", Subject: "kc-new", Email: "ann@example.com"})
 			competing <- err
@@ -930,10 +928,10 @@ func TestWithLockedLocalAccount(t *testing.T) {
 			_, err := store.db.ExecContext(context.Background(), `UPDATE users SET email = 'ann@example.com' WHERE id = $1`, bob.ID)
 			competing <- err
 		}()
-		if _, err := store.EnsureApprovedInvite(ctx, "inv_locked_test", "ann@example.com", 0); err != nil {
+		if _, err := store.EnsureApprovedInviteTx(ctx, tx, "inv_locked_test", "ann@example.com", 0); err != nil {
 			return err
 		}
-		if _, err := store.EnsurePlatformOwnerByUserID(ctx, ann.ID); err != nil {
+		if _, err := store.EnsurePlatformOwnerTx(ctx, tx, ann.ID); err != nil {
 			return err
 		}
 		select {
@@ -1150,7 +1148,7 @@ func TestLocalPasswordRefusesUnverifiedExternalIdentities(t *testing.T) {
 		t.Fatalf("if-missing with an existing credential is refused too: %v", err)
 	}
 	ran := false
-	err = store.WithLockedLocalAccount(ctx, "bob@example.com", ext.ID, func(context.Context) error { ran = true; return nil })
+	err = store.WithLockedLocalAccount(ctx, "bob@example.com", ext.ID, func(context.Context, *sql.Tx) error { ran = true; return nil })
 	if !errors.Is(err, ErrLocalAccountUnverified) || ran {
 		t.Fatalf("approval and grant are refused before they run: %v ran=%v", err, ran)
 	}
@@ -1296,5 +1294,210 @@ func TestLocalPasswordRefusesMalformedHashes(t *testing.T) {
 	}
 	if email, _, _ := bootstrapState(t, store); email != "" {
 		t.Fatal("no bootstrap record")
+	}
+}
+
+// The store applies sign-in's address rule itself: an address login would
+// reject never receives a password or completes a bootstrap.
+func TestLocalPasswordRefusesInvalidEmails(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	h, _ := localpassword.Hash("a password value")
+	for _, bad := range []string{"not-an-email", "ann@localhost", "ann smith@example.com", "ann@exa\nmple.com", "Ann <ann@example.com>", "@example.com", strings.Repeat("a", 300) + "@example.com"} {
+		if _, _, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: bad, Hash: h, CreateIfMissing: true}); !errors.Is(err, ErrInvalidCredential) || !errors.Is(err, passwordauth.ErrInvalidEmail) {
+			t.Errorf("set-password %q: %v", bad, err)
+		}
+		in := bootstrapInput(t, store, bad, "unused")
+		in.Hash = h
+		if _, err := store.BootstrapLocalAdmin(ctx, in); !errors.Is(err, ErrInvalidCredential) || !errors.Is(err, passwordauth.ErrInvalidEmail) {
+			t.Errorf("bootstrap %q: %v", bad, err)
+		}
+	}
+	var users int
+	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil || users != 0 {
+		t.Fatalf("nothing is written: %d %v", users, err)
+	}
+	if email, _, _ := bootstrapState(t, store); email != "" {
+		t.Fatal("no bootstrap record")
+	}
+	// Surrounding space and case are normalised, as sign-in does.
+	if user, _, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "  Ann@Example.COM ", Hash: h, CreateIfMissing: true}); err != nil || user.Email != "ann@example.com" {
+		t.Fatalf("normalised address: %+v %v", user, err)
+	}
+}
+
+// rbacState reads what an audited assignment leaves behind: the version
+// counter and the number of audit rows.
+func rbacState(t *testing.T, store *Store) (version, audits int64) {
+	t.Helper()
+	if err := store.db.QueryRowContext(context.Background(), `
+SELECT (SELECT schema_version FROM rbac_meta WHERE id = 1), (SELECT count(*) FROM rbac_audit_log)`).Scan(&version, &audits); err != nil {
+		t.Fatal(err)
+	}
+	return version, audits
+}
+
+// The operator CLI's approval and Owner grant commit with the locking,
+// verifying transaction or not at all: when that session is killed after
+// both writes, neither the invite, nor the assignment, nor its audit row,
+// nor the version bump survives.
+func TestWithLockedLocalAccountLostSessionCommitsNothing(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	h, _ := localpassword.Hash("a password value")
+	ann, _, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "ann@example.com", Hash: h, CreateIfMissing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, audits := rbacState(t, store)
+	err = store.WithLockedLocalAccount(ctx, "ann@example.com", ann.ID, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := store.EnsureApprovedInviteTx(ctx, tx, "inv_lost_session", "ann@example.com", 0); err != nil {
+			return err
+		}
+		if granted, err := store.EnsurePlatformOwnerTx(ctx, tx, ann.ID); err != nil || !granted {
+			return fmt.Errorf("grant in tx: %v %v", granted, err)
+		}
+		var pid int
+		if err := tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			return err
+		}
+		_, err := store.db.ExecContext(ctx, `SELECT pg_terminate_backend($1)`, pid)
+		return err
+	})
+	if err == nil {
+		t.Fatal("a lost locking session must fail the command")
+	}
+	if inviteApproved(t, store, "ann@example.com") || isPlatformOwner(t, store, ann.ID) {
+		t.Fatal("neither the approval nor the grant may survive the lost session")
+	}
+	if v, a := rbacState(t, store); v != version || a != audits {
+		t.Fatalf("no version bump or audit row either: version %d->%d audits %d->%d", version, v, audits, a)
+	}
+
+	// And on success both commit, with the audit row and the version bump.
+	if err := store.WithLockedLocalAccount(ctx, "ann@example.com", ann.ID, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := store.EnsureApprovedInviteTx(ctx, tx, "inv_ok", "ann@example.com", 0); err != nil {
+			return err
+		}
+		_, err := store.EnsurePlatformOwnerTx(ctx, tx, ann.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !inviteApproved(t, store, "ann@example.com") || !isPlatformOwner(t, store, ann.ID) {
+		t.Fatal("approval and grant commit together")
+	}
+	if v, a := rbacState(t, store); v <= version || a != audits+1 {
+		t.Fatalf("the grant is audited and bumps the version: version %d->%d audits %d->%d", version, v, audits, a)
+	}
+}
+
+// Bootstrap's approval, Owner grant and completion commit in one
+// transaction: killing its session after the grant leaves the bootstrap
+// pending with no approval and no Owner, and a retry completes it.
+func TestLocalBootstrapLostSessionCommitsNothing(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	version, audits := rbacState(t, store)
+	killed := 0
+	bootstrapTxFailpoint = func(step string, tx *sql.Tx) error {
+		if step != "after-owner" {
+			return nil
+		}
+		// Terminate exactly the verifying transaction's own backend, read
+		// through that transaction; no other session is touched.
+		var pid int
+		if err := tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			return err
+		}
+		var ok bool
+		if err := store.db.QueryRowContext(ctx, `SELECT pg_terminate_backend($1)`, pid).Scan(&ok); err != nil {
+			return err
+		}
+		if ok {
+			killed++
+		}
+		return nil
+	}
+	t.Cleanup(func() { bootstrapTxFailpoint = nil })
+	res, err := store.BootstrapLocalAdmin(ctx, bootstrapInput(t, store, "owner@example.com", "bootstrap password value"))
+	if err == nil {
+		t.Fatalf("a lost session must fail the bootstrap: %+v", res)
+	}
+	if killed != 1 {
+		t.Fatalf("exactly the bootstrap's own backend is terminated: %d", killed)
+	}
+	bootstrapTxFailpoint = nil
+	_, uid, state := bootstrapState(t, store)
+	if state != "pending" || uid == 0 {
+		t.Fatalf("the provisioned account stays pending: %q %d", state, uid)
+	}
+	if inviteApproved(t, store, "owner@example.com") || isPlatformOwner(t, store, uid) {
+		t.Fatal("neither the approval nor the grant may survive the lost session")
+	}
+	// The baseline Member grant for the new account is its own audited write
+	// (committed with the account); the Owner grant left nothing behind.
+	_, auditsAfter := rbacState(t, store)
+	var ownerAudits int64
+	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM rbac_audit_log WHERE action = 'assignment.create' AND after->>'role_id' = (SELECT id::text FROM rbac_role_definitions WHERE scope_kind = 'platform' AND name = 'owner' AND organization_id IS NULL ORDER BY id LIMIT 1)`).Scan(&ownerAudits); err != nil || ownerAudits != 0 {
+		t.Fatalf("no Owner audit row: %d %v (audits %d->%d, version %d)", ownerAudits, err, audits, auditsAfter, version)
+	}
+
+	resume := bootstrapInput(t, store, "owner@example.com", "unused")
+	resume.Hash = ""
+	if res, err := store.BootstrapLocalAdmin(ctx, resume); err != nil || !res.Resumed || !isPlatformOwner(t, store, uid) || !inviteApproved(t, store, "owner@example.com") {
+		t.Fatalf("the retry completes: %+v %v", res, err)
+	}
+	if _, _, state := bootstrapState(t, store); state != "complete" {
+		t.Fatalf("complete after retry: %q", state)
+	}
+}
+
+// Bootstrap needs exactly one connection: with the store's pool limited to
+// one, a fresh bootstrap (account, Member baseline, approval, Owner grant,
+// completion) and a resumed one finish instead of waiting forever for a
+// second connection while holding the first.
+func TestLocalBootstrapRunsOnASingleConnectionPool(t *testing.T) {
+	store := openTestStore(t)
+	store.db.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	res, err := store.BootstrapLocalAdmin(ctx, bootstrapInput(t, store, "owner@example.com", "bootstrap password value"))
+	if err != nil || !res.Created {
+		t.Fatalf("fresh bootstrap on one connection: %+v %v", res, err)
+	}
+	if !isPlatformOwner(t, store, res.User.ID) || !inviteApproved(t, store, "owner@example.com") {
+		t.Fatal("approved and Owner")
+	}
+	var members int
+	if err := store.db.QueryRowContext(ctx, `
+SELECT count(*) FROM rbac_assignments a JOIN rbac_role_definitions r ON r.id = a.role_id
+WHERE a.principal_kind = 'user' AND a.principal_id = $1 AND a.scope_kind = 'platform' AND r.name = 'member'`,
+		strconv.FormatInt(res.User.ID, 10)).Scan(&members); err != nil || members != 1 {
+		t.Fatalf("the new account holds the Member baseline: %d %v", members, err)
+	}
+
+	// An ordinary account creation on the same one-connection pool too.
+	h, _ := localpassword.Hash("a password value")
+	if _, outcome, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "bob@example.com", Hash: h, CreateIfMissing: true}); err != nil || outcome != LocalPasswordCreated {
+		t.Fatalf("set-password on one connection: %v %v", outcome, err)
+	}
+
+	// A resume on one connection.
+	other := openTestStore(t)
+	other.db.SetMaxOpenConns(1)
+	setBootstrapFailpoint(t, "after-account")
+	if _, err := other.BootstrapLocalAdmin(ctx, bootstrapInput(t, other, "ann@example.com", "bootstrap password value")); !errors.Is(err, errBootstrapInterrupted) {
+		t.Fatalf("interrupted: %v", err)
+	}
+	bootstrapFailpoint = nil
+	resume := bootstrapInput(t, other, "ann@example.com", "unused")
+	resume.Hash = ""
+	if res, err := other.BootstrapLocalAdmin(ctx, resume); err != nil || !res.Resumed {
+		t.Fatalf("resume on one connection: %+v %v", res, err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("bootstrap must not wait for a second connection")
 	}
 }

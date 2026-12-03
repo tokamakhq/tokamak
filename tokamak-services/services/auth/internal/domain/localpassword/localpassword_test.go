@@ -116,3 +116,35 @@ func TestDummyHashIsComputedLazily(t *testing.T) {
 		t.Fatalf("the dummy hash is a valid PHC string: %v", err)
 	}
 }
+
+func TestParseHashBoundsTheEncodedInput(t *testing.T) {
+	h, err := Hash("a password value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	salt := func(n int) []byte { return []byte(strings.Repeat("s", n)) }
+	key := []byte(strings.Repeat("k", 32))
+	for name, tc := range map[string]struct {
+		stored string
+		ok     bool
+	}{
+		"largest salt and key": {encode(argonMemoryKiB, argonTime, argonThreads, salt(maxSaltLen), []byte(strings.Repeat("k", maxKeyLen))), true},
+		"salt too long":        {encode(argonMemoryKiB, argonTime, argonThreads, salt(maxSaltLen+1), key), false},
+		"salt too short":       {encode(argonMemoryKiB, argonTime, argonThreads, salt(minSaltLen-1), key), false},
+		"key too long":         {encode(argonMemoryKiB, argonTime, argonThreads, salt(16), []byte(strings.Repeat("k", maxKeyLen+1))), false},
+		"over 512 bytes":       {h + strings.Repeat("A", maxEncodedHash), false},
+		"huge canonical salt":  {encode(argonMemoryKiB, argonTime, argonThreads, salt(10000), key), false},
+		"real hash":            {h, true},
+	} {
+		_, err := ParseHash(tc.stored)
+		if tc.ok != (err == nil) {
+			t.Errorf("%s: ok=%v err=%v", name, tc.ok, err)
+		}
+		if !tc.ok && !errors.Is(err, ErrMalformedHash) {
+			t.Errorf("%s: want ErrMalformedHash, got %v", name, err)
+		}
+	}
+	if len(encode(argonMemoryKiB, maxTime, maxThreads, salt(maxSaltLen), []byte(strings.Repeat("k", maxKeyLen)))) > maxEncodedHash {
+		t.Fatal("the largest valid hash must fit the encoded bound")
+	}
+}

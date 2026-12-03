@@ -143,6 +143,7 @@ func (h *Handler) Detail(c *gin.Context) {
 	}
 	id := c.Param("executionId")
 	d, err := h.svc.Record(c.Request.Context(), org, id, h.presignTTL())
+	serveRawLink(&d, id)
 	h.log(c, "capture.record.read", org, gin.H{"execution_id": id}, statusOf(err), err)
 	if err != nil {
 		fail(c, err)
@@ -262,6 +263,7 @@ func (h *Handler) Export(c *gin.Context) {
 	}
 	id := c.Param("exportId")
 	e, err := h.svc.ExportWithLinks(c.Request.Context(), org, id, h.presignTTL())
+	serveLinks(&e, adminExportsLink)
 	// Download links open the exported content: audited like a record read.
 	links := 0
 	for _, f := range e.Files {

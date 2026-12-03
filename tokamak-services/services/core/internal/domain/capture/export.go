@@ -68,6 +68,9 @@ type ExportFile struct {
 	Key   string `json:"key"`
 	Bytes int64  `json:"bytes"`
 	URL   string `json:"url,omitempty"`
+	// Served is set when the store cannot presign (local storage): the HTTP
+	// layer then links URL to its own authenticated download route.
+	Served bool `json:"-"`
 }
 
 // Export is one export job.
@@ -218,7 +221,8 @@ func (s *Service) withLinks(ctx context.Context, orgID uint, e Export, ttl time.
 	if e.State == "done" {
 		if store, err := s.StoreFor(ctx, orgID, e.StorageProvider); err == nil {
 			for i := range e.Files {
-				e.Files[i].URL, _ = store.Presign(ctx, e.Files[i].Key, ttl)
+				url, err := store.Presign(ctx, e.Files[i].Key, ttl)
+				e.Files[i].URL, e.Files[i].Served = url, errors.Is(err, ErrPresignUnsupported)
 			}
 		}
 	}

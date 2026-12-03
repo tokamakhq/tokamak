@@ -20,6 +20,7 @@ func TestCaptureSelfRoutesArePinnedAndManagementOnly(t *testing.T) {
 		{http.MethodPost, "/v1/me/captures/exports"},
 		{http.MethodGet, "/v1/me/captures/exports/preview"},
 		{http.MethodGet, "/v1/me/captures/exports/cex_0123456789abcdef"},
+		{http.MethodGet, "/v1/me/captures/exports/cex_0123456789abcdef/files/data/part-00000.jsonl.gz"},
 	} {
 		policy, ok := matchRoutePolicy(tc.method, tc.path)
 		if !ok {
@@ -35,6 +36,8 @@ func TestCaptureSelfRoutesArePinnedAndManagementOnly(t *testing.T) {
 		{http.MethodGet, "/v1/admin/active-org/captures/exports"},
 		{http.MethodPost, "/v1/admin/active-org/captures/exports"},
 		{http.MethodGet, "/v1/admin/active-org/captures"},
+		{http.MethodGet, "/v1/admin/active-org/captures/exports/cex_0123456789abcdef/files/manifest.json"},
+		{http.MethodGet, "/v1/admin/active-org/captures/records/exec_1/raw"},
 		{http.MethodPut, "/v1/admin/active-org/capture-settings"},
 	} {
 		policy, ok := matchRoutePolicy(tc.method, tc.path)

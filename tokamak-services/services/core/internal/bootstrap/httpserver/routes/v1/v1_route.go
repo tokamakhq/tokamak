@@ -389,5 +389,10 @@ func (v1Route *V1Route) GetAuthConfig(c *gin.Context) {
 		// (GET /auth/signin-methods); the clients merge the two. Clients that
 		// predate this field keep showing Google only.
 		"login_methods": buttons,
+		// False on a deployment without a billing service (Tokamak Lite):
+		// the apps hide wallets, deposits and credit messaging. Usage costs
+		// are still metered and shown. Clients that predate this field treat
+		// a missing value as true.
+		"billing_enabled": !v1Route.cfg.BillingUIDisabled,
 	})
 }

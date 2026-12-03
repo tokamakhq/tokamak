@@ -258,6 +258,15 @@ func (s *Service) SelfExports(ctx context.Context, orgID, userID uint) ([]Export
 // links. Anything else — another member's export, an administrator's — is
 // not found, never forbidden, so ids do not confirm what exists.
 func (s *Service) SelfExportWithLinks(ctx context.Context, orgID, userID uint, id string, ttl time.Duration) (Export, error) {
+	e, err := s.selfExport(ctx, orgID, userID, id)
+	if err != nil {
+		return Export{}, err
+	}
+	return s.withLinks(ctx, orgID, e, ttl), nil
+}
+
+// selfExport loads one of the caller's own exports; anything else is not found.
+func (s *Service) selfExport(ctx context.Context, orgID, userID uint, id string) (Export, error) {
 	if !s.Available() {
 		return Export{}, ErrSelfExportDisabled
 	}
@@ -275,7 +284,7 @@ func (s *Service) SelfExportWithLinks(ctx context.Context, orgID, userID uint, i
 	if e.Scope != ExportScopeSelf || e.SubjectUserID != subjectOf(userID) {
 		return Export{}, ErrNotFound
 	}
-	return s.withLinks(ctx, orgID, e, ttl), nil
+	return e, nil
 }
 
 // selfExportStillAllowed re-checks, when the worker picks a member's own

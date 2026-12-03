@@ -200,6 +200,12 @@ type Config struct {
 	// deployment opts in to acting on those states without asserting them.
 	BillingMode string `env:"TOKAMAK_BILLING_MODE" envDefault:"DISABLED"`
 
+	// BillingUIDisabled tells the apps that this deployment ships no billing
+	// service (Tokamak Lite), through GET /v1/auth-config's billing_enabled.
+	// It is presentation only: the gateway mounts /v1/billing/* from
+	// TOKAMAK_BILLING_URL alone, and usage is metered either way.
+	BillingUIDisabled bool `env:"BILLING_UI_DISABLED" envDefault:"false"`
+
 	// BillingActivationEpoch is frozen onto every attempt (ADR-0002 AT-2) so an
 	// attempt admitted under a superseded epoch stays identifiable forever.
 
@@ -682,6 +688,14 @@ type Config struct {
 	CaptureRetentionInterval time.Duration `env:"CAPTURE_RETENTION_INTERVAL" envDefault:"10m"`
 	CapturePlatformQuota     int64         `env:"CAPTURE_PLATFORM_QUOTA_BYTES" envDefault:"53687091200"`
 	CapturePresignTTL        time.Duration `env:"CAPTURE_PRESIGN_TTL" envDefault:"15m"`
+	// CAPTURE_LOCAL_STORAGE_PATH is a directory for capture bodies and blocks
+	// on a single-host (Lite) deployment with no object storage. It is the
+	// platform store only when no ARCHIVE_S3_* platform bucket is configured
+	// (the bucket wins when both are set); keys keep the CAPTURE_S3_KEY_PREFIX
+	// layout. Several core replicas must not use it: each sees only its own
+	// disk. Local files have no presigned URLs, so raw-record and export
+	// download links are absent.
+	CaptureLocalStoragePath string `env:"CAPTURE_LOCAL_STORAGE_PATH"`
 	// TOKAMAK_GUARDRAILS_CLOAK_SECRET derives every organization's guardrail
 	// cloak key (domain/guardrail): stand-ins are HMAC(secret, org, version).
 	// Empty disables cloak — rules that ask for it mask instead. Changing it

@@ -73,3 +73,14 @@ func TestAuthConfigAdvertisesPublicIdentityProviderURL(t *testing.T) {
 		t.Fatalf("browsers must be sent to the public URL: %v", body["auth_url"])
 	}
 }
+
+func TestAuthConfigAdvertisesWhetherBillingShips(t *testing.T) {
+	body := getAuthConfig(t, &config.Config{PreviewAuthMode: "oauth"})
+	if body["billing_enabled"] != true {
+		t.Fatalf("billing stays visible unless the deployment says otherwise: %v", body["billing_enabled"])
+	}
+	body = getAuthConfig(t, &config.Config{PreviewAuthMode: "oauth", BillingUIDisabled: true})
+	if body["billing_enabled"] != false {
+		t.Fatalf("a deployment without billing hides it: %v", body["billing_enabled"])
+	}
+}

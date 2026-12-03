@@ -140,7 +140,9 @@ func (s *Store) Presign(ctx context.Context, key string, ttl time.Duration) (str
 
 // Factory implements capture.StoreFactory.
 type Factory struct {
-	platform *Store
+	// platform is the S3 platform bucket or, on a single-host Lite
+	// deployment, a LocalStore; nil when neither is configured.
+	platform capture.ObjectStore
 	// allowPrivate is CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS: local
 	// development only, it relaxes the endpoint rules and the dial guard to
 	// refuse link-local (cloud metadata) addresses alone.
@@ -150,9 +152,21 @@ type Factory struct {
 	cache        map[string]*Store
 }
 
-// NewFactory builds the factory; platform may be nil (no platform bucket).
+// NewFactory builds the factory; platform may be nil (no platform store).
 // allowPrivateEndpoints admits http and private organization endpoints.
-func NewFactory(platform *Store, allowPrivateEndpoints bool) *Factory {
+func NewFactory(platform capture.ObjectStore, allowPrivateEndpoints bool) *Factory {
+	// A typed nil (a nil *Store or *LocalStore) must read as "no platform
+	// store", not as a store whose every call panics.
+	switch p := platform.(type) {
+	case *Store:
+		if p == nil {
+			platform = nil
+		}
+	case *LocalStore:
+		if p == nil {
+			platform = nil
+		}
+	}
 	f := &Factory{platform: platform, allowPrivate: allowPrivateEndpoints, cache: map[string]*Store{}}
 	f.guarded = GuardedHTTPClient()
 	if allowPrivateEndpoints {
@@ -199,12 +213,7 @@ func guardedClient(control func(network, address string, c syscall.RawConn) erro
 		WithTransportOptions(func(t *http.Transport) { t.Proxy = nil })
 }
 
-func (f *Factory) Platform() capture.ObjectStore {
-	if f.platform == nil {
-		return nil
-	}
-	return f.platform
-}
+func (f *Factory) Platform() capture.ObjectStore { return f.platform }
 
 func (f *Factory) ForDestination(_ context.Context, d capture.Destination) (capture.ObjectStore, error) {
 	key := fmt.Sprintf("%d:%d:%s", d.OrganizationID, d.UpdatedAt.UnixNano(), d.AccessKeyID)

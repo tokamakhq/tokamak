@@ -157,7 +157,7 @@ func databaseURL(svc string, get func(key, def string) string, getenv func(strin
 	name := get("TOKAMAK_LITE_DB_NAME", "")
 	userKey, passKey := "TOKAMAK_LITE_DB_"+svc+"_USER", "TOKAMAK_LITE_DB_"+svc+"_PASSWORD"
 	if get(userKey, "") == "" {
-		userKey, passKey = "TOKAMAK_LITE_DB_USER", "TOKAMAK_LITE_DB_PASSWORD"
+		userKey, passKey = "TOKAMAK_LITE_DB_USER", "TOKAMAK_LITE_DB_PASSWORD" //nolint:gosec // G101: environment variable names, not credentials
 	}
 	user := get(userKey, "")
 	if name == "" || user == "" {
@@ -230,7 +230,7 @@ func canonicalOrigin(raw string) (string, error) {
 		if err != nil || n < 1 || n > 65535 {
 			return "", bad
 		}
-		if !(scheme == "http" && n == 80) && !(scheme == "https" && n == 443) {
+		if (scheme != "http" || n != 80) && (scheme != "https" || n != 443) {
 			host += ":" + strconv.Itoa(n)
 		}
 	} else if strings.HasSuffix(u.Host, ":") {
@@ -270,7 +270,7 @@ func canonicalHost(raw string) (string, error) {
 	}
 	host := strings.ToLower(raw)
 	for _, r := range host {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_') {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '.' && r != '_' {
 			return "", fmt.Errorf("host %q has a character a browser origin cannot carry", raw)
 		}
 	}
@@ -427,7 +427,7 @@ func (c *Config) normalizeDatabases() error {
 		}
 		t, login, err := parseDBTarget(dsn)
 		if err != nil {
-			return fmt.Errorf("the %s database URL %v", svc, err)
+			return fmt.Errorf("the %s database URL %w", svc, err)
 		}
 		// PostgreSQL would otherwise default the database to the login
 		// name, which differs between the two logins.

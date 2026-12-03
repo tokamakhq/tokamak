@@ -16,7 +16,7 @@ func tryLock(f *os.File) error {
 
 // syncDir fsyncs a directory so entries created or renamed in it are durable.
 func syncDir(dir string) error {
-	d, err := os.Open(dir)
+	d, err := os.Open(dir) //nolint:gosec // G304: a launcher-managed directory under the data directory
 	if err != nil {
 		return err
 	}

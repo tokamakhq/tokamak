@@ -895,7 +895,7 @@ func TestWithLockedLocalAccount(t *testing.T) {
 		}()
 		select {
 		case err := <-renamed:
-			return fmt.Errorf("the account was renamed while its grant ran: %v", err)
+			return fmt.Errorf("the account was renamed while its grant ran: %w", err)
 		case <-time.After(300 * time.Millisecond):
 			return nil
 		}
@@ -936,7 +936,7 @@ func TestWithLockedLocalAccount(t *testing.T) {
 		}
 		select {
 		case err := <-competing:
-			return fmt.Errorf("a second account took the address during the writes: %v", err)
+			return fmt.Errorf("a second account took the address during the writes: %w", err)
 		case <-time.After(300 * time.Millisecond):
 			return nil
 		}
@@ -1355,7 +1355,7 @@ func TestWithLockedLocalAccountLostSessionCommitsNothing(t *testing.T) {
 			return err
 		}
 		if granted, err := store.EnsurePlatformOwnerTx(ctx, tx, ann.ID); err != nil || !granted {
-			return fmt.Errorf("grant in tx: %v %v", granted, err)
+			return fmt.Errorf("grant in tx: granted=%v: %w", granted, err)
 		}
 		var pid int
 		if err := tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {

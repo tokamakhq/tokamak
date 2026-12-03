@@ -870,7 +870,12 @@ func TestListenersShutDownTogether(t *testing.T) {
 		return ln.Addr().String()
 	}
 	customerAddr, adminAddr := listen(customer), listen(admin)
-	go func() { _, _ = http.Get("http://" + customerAddr + "/stream") }()
+	go func() {
+		resp, err := http.Get("http://" + customerAddr + "/stream")
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
 	<-started
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1267,6 +1272,11 @@ func TestMigrateAndClaimIsOneStep(t *testing.T) {
 	old := dbRetryInterval
 	dbRetryInterval = 50 * time.Millisecond
 	defer func() { dbRetryInterval = old }()
+	// Only the persistent-failure case needs the short budget; the others
+	// run several fake-binary steps, which the race detector slows down.
+	short, generous := cfg, cfg
+	generous.StartTimeout = 20 * time.Second
+	run := generous
 	boot := func(files map[string]string) ([]string, bool, error) {
 		for _, f := range []string{"keyring", "migrated", "migrate-and-claim-transient", "calls.log"} {
 			_ = os.Remove(filepath.Join(bin, f))
@@ -1274,7 +1284,7 @@ func TestMigrateAndClaimIsOneStep(t *testing.T) {
 		for f, content := range files {
 			_ = os.WriteFile(filepath.Join(bin, f), []byte(content), 0o600)
 		}
-		err := NewSupervisor(cfg, sec, log.New(io.Discard, "", 0), io.Discard).Bootstrap(context.Background())
+		err := NewSupervisor(run, sec, log.New(io.Discard, "", 0), io.Discard).Bootstrap(context.Background())
 		raw, _ := os.ReadFile(filepath.Join(bin, "calls.log"))
 		var steps []string
 		for _, line := range strings.Split(strings.TrimSpace(string(raw)), string(rune(10))) {
@@ -1298,7 +1308,9 @@ func TestMigrateAndClaimIsOneStep(t *testing.T) {
 		t.Fatalf("transient then mismatch: %v, migrated %v, steps %v", err, migrated, steps)
 	}
 	// Failing every time: stops at the start timeout.
+	run = short
 	_, migrated, err = boot(map[string]string{"migrate-and-claim-transient": "1000000"})
+	run = generous
 	if err == nil || !strings.Contains(err.Error(), "TOKAMAK_LITE_START_TIMEOUT") || migrated {
 		t.Fatalf("persistent failure: %v, migrated %v", err, migrated)
 	}

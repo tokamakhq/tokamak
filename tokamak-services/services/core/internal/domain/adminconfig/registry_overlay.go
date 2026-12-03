@@ -119,8 +119,15 @@ var readonlyNames = map[string]bool{
 	"MEDIA_LOCAL_STORAGE_PATH":     true,
 	"MEDIA_LOCAL_STORAGE_BASE_URL": true,
 	"USAGE_JOURNAL_DIR":            true,
-	"USAGE_JOURNAL_MODE":           true,
-	"SWAGGER_ASSETS_DIR":           true,
+	// Local-disk capture storage (single host, Tokamak Lite): which disk holds
+	// the platform capture objects is fixed at boot and recorded as the owning
+	// backend, so a console edit could only strand data.
+	"CAPTURE_LOCAL_STORAGE_PATH": true,
+	// Whether this deployment ships a billing service is packaging, decided
+	// with TOKAMAK_BILLING_URL at deploy time; the apps read it per request.
+	"BILLING_UI_DISABLED": true,
+	"USAGE_JOURNAL_MODE":  true,
+	"SWAGGER_ASSETS_DIR":  true,
 	// Legacy log aliases: the canonical editable pair is LOG_LEVEL/LOG_FORMAT.
 	"LLM_API_LOG_LEVEL":  true,
 	"LLM_API_LOG_FORMAT": true,

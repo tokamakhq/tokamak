@@ -92,7 +92,11 @@ func main() {
 }
 
 func usage() error {
-	return errors.New(`usage:
+	return fmt.Errorf("%s", usageText)
+}
+
+// usageText is shown verbatim, so it keeps its layout and final newline.
+const usageText = `usage:
   auth-local-user migrate
   auth-local-user set-password --email EMAIL [--name NAME] [--create] [--if-missing] [--platform-owner]
   auth-local-user bootstrap-admin --email EMAIL [--name NAME]
@@ -149,8 +153,7 @@ way. DSN/schema only.
 Passwords are read from TOKAMAK_LOCAL_USER_PASSWORD, else the first line of stdin.
 
 seed-service-token refuses a token that is already registered with a
-different service name, audience or scope set; supply a new token instead.`)
-}
+different service name, audience or scope set; supply a new token instead.`
 
 // parseFlags parses a subcommand's flags and rejects anything left over.
 // Go's flag parser stops at the first positional argument, so a stray word

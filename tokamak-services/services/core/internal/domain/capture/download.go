@@ -148,7 +148,7 @@ func gunzipDownload(d Download) (Download, error) {
 	zr, err := gzip.NewReader(br) // reads and checks the whole header
 	if err != nil {
 		_ = d.Body.Close()
-		return Download{}, fmt.Errorf("%w: record gzip header: %v", ErrStorageIntegrity, err)
+		return Download{}, fmt.Errorf("%w: record gzip header: %w", ErrStorageIntegrity, err)
 	}
 	return Download{Body: readCloser{Reader: zr, close: func() error {
 		zerr := zr.Close()

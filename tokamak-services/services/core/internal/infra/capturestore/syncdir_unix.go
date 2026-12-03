@@ -54,4 +54,4 @@ func lockFile(f *os.File) error {
 }
 
 // openReadFlags opens an object without blocking on a FIFO or device.
-const openReadFlags = os.O_RDONLY | syscall.O_NONBLOCK
+const openReadFlags = os.O_RDONLY | syscall.O_NONBLOCK //nolint:unused // used by the non-Linux fallback in local_other.go

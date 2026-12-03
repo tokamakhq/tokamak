@@ -205,8 +205,8 @@ func claimKeyring(ctx context.Context, dsn, schema, fingerprint string) (string,
 // never overwritten) and reports whether it now holds fingerprint. The
 // caller holds the installation lock on conn.
 func claimOn(ctx context.Context, conn *sql.Conn, quoted, fingerprint string) (string, error) {
-	if _, err := conn.ExecContext(ctx, `INSERT INTO `+quoted+`.local_install (id, keyring_fingerprint) VALUES (1, $1)
-ON CONFLICT (id) DO NOTHING`, fingerprint); err != nil {
+	stmt := "INSERT INTO " + quoted + ".local_install (id, keyring_fingerprint) VALUES (1, $1) ON CONFLICT (id) DO NOTHING" //nolint:gosec // G202: quoted is the validated, quoted schema identifier, never request input
+	if _, err := conn.ExecContext(ctx, stmt, fingerprint); err != nil {
 		return "", fmt.Errorf("claim installation: %w", err)
 	}
 	held, err := heldFingerprint(ctx, conn, quoted)

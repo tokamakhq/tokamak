@@ -192,7 +192,7 @@ func (s *Supervisor) runLocalUser(ctx context.Context, extra map[string]string, 
 // runAuthLocalUser runs auth-local-user with env and returns its standard
 // output. A non-nil logger receives its output lines on success.
 func runAuthLocalUser(ctx context.Context, binDir string, env []string, stdin io.Reader, logger *log.Logger, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "auth-local-user"), args...)
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "auth-local-user"), args...) //nolint:gosec // G204: the launcher's own bundled binary with launcher-built arguments
 	cmd.Env = env
 	cmd.Stdin = stdin
 	// Return even if a stray descendant keeps the output pipe open.
@@ -252,7 +252,7 @@ func RunUserCommand(ctx context.Context, cfg Config, sec Secrets, args []string,
 	if password != "" {
 		extra["TOKAMAK_LOCAL_USER_PASSWORD"] = password
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(cfg.BinDir, "auth-local-user"), args...)
+	cmd := exec.CommandContext(ctx, filepath.Join(cfg.BinDir, "auth-local-user"), args...) //nolint:gosec // G204: the launcher's own bundled binary
 	cmd.Env = LocalUserEnviron(cfg, sec, os.Environ(), extra)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	return cmd.Run()
@@ -335,7 +335,7 @@ func (s *Supervisor) spawn(svc Service) error {
 	for _, k := range ignored {
 		s.logger.Printf("%s: ignoring %s; Tokamak Lite sets it", svc, k)
 	}
-	cmd := exec.Command(filepath.Join(s.cfg.BinDir, string(svc)))
+	cmd := exec.Command(filepath.Join(s.cfg.BinDir, string(svc))) //nolint:gosec,noctx // G204: one of the three bundled service binaries; lifetime is managed by Stop
 	cmd.Env = env
 	cmd.Dir = s.cfg.BinDir
 	// exec copies the child's output into the writer until EOF, and Wait
@@ -496,7 +496,7 @@ func (s *Supervisor) exited() error {
 		select {
 		case err := <-c.done:
 			c.done <- err // keep it observable for Wait
-			return fmt.Errorf("%s exited during start-up: %v", c.name, err)
+			return fmt.Errorf("%s exited during start-up: %w", c.name, err)
 		default:
 		}
 	}
@@ -513,7 +513,7 @@ func (s *Supervisor) Wait(ctx context.Context) error {
 		go func(c *child) {
 			err := <-c.done
 			c.done <- err
-			exited <- fmt.Errorf("%s exited: %v", c.name, err)
+			exited <- fmt.Errorf("%s exited: %w", c.name, err)
 		}(c)
 	}
 	select {

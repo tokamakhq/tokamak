@@ -162,7 +162,7 @@ func Verify(stored, password string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	got := argon2.IDKey([]byte(password), h.Salt, h.Iterations, h.Memory, h.Threads, uint32(len(h.Key)))
+	got := argon2.IDKey([]byte(password), h.Salt, h.Iterations, h.Memory, h.Threads, uint32(len(h.Key))) //nolint:gosec // G115: ParseHash bounds the key to 16..64 bytes
 	return subtle.ConstantTimeCompare(got, h.Key) == 1, nil
 }
 

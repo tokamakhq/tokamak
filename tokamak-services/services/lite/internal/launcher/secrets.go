@@ -271,7 +271,7 @@ func lockFile(path string) (func(), error) {
 	if err := mkdirDurable(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|secretOpenFlags, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|secretOpenFlags, 0o600) //nolint:gosec // G304: the lock path inside the validated data directory
 	if err != nil {
 		return nil, fmt.Errorf("lock secrets: %s must be a regular file: %w", path, err)
 	}
@@ -372,7 +372,7 @@ func readEnvFile(path string) (map[string]string, error) {
 	out := map[string]string{}
 	// Used by startup and by the user command alike: never follows a
 	// symlink, never blocks on a FIFO, and reads only a regular file.
-	f, err := os.OpenFile(path, os.O_RDONLY|secretOpenFlags, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|secretOpenFlags, 0) //nolint:gosec // G304: lite.env inside the validated data directory
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
 	}

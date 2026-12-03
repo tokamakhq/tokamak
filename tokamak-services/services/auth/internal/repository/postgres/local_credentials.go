@@ -442,7 +442,7 @@ func (s *Store) WithLockedLocalAccount(ctx context.Context, email string, userID
 	// Each statement in READ COMMITTED sees the latest commits: a newcomer
 	// that took the address while fn ran is visible here.
 	if err := check(); err != nil {
-		return fmt.Errorf("%w (%v); review the approval and the role granted to user %d", ErrLocalAccountRebound, err, userID)
+		return fmt.Errorf("%w (%w); review the approval and the role granted to user %d", ErrLocalAccountRebound, err, userID)
 	}
 	return tx.Commit()
 }
@@ -842,8 +842,12 @@ WHERE id = 1 AND state = 'pending' AND user_id = $1 AND credential_fingerprint =
 	if err != nil {
 		return out, fmt.Errorf("bootstrap admin: record completion: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return out, fmt.Errorf("bootstrap admin: record completion: pending record changed (%d rows, %v)", n, err)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return out, fmt.Errorf("bootstrap admin: record completion: %w", err)
+	}
+	if n != 1 {
+		return out, fmt.Errorf("bootstrap admin: record completion: pending record changed (%d rows)", n)
 	}
 	if err := tx.Commit(); err != nil {
 		return out, fmt.Errorf("bootstrap admin: commit completion: %w", err)
@@ -857,7 +861,7 @@ var ErrBootstrapTargetChanged = errors.New("the pending bootstrap's account chan
 
 // credentialFingerprintSQL fingerprints the stored PHC string (never the
 // password) so bootstrap can tell its own credential from a replacement.
-const credentialFingerprintSQL = `encode(sha256(convert_to(password_hash, 'UTF8')), 'hex')`
+const credentialFingerprintSQL = `encode(sha256(convert_to(password_hash, 'UTF8')), 'hex')` //nolint:gosec // G101: a SQL expression over the stored hash column, not a credential
 
 // verifyBootstrapTarget checks, under row locks held by tx, that email still
 // resolves to exactly userID (live, human), that the account is enabled, and

@@ -122,13 +122,15 @@ func streamServerAudited(t *testing.T, objects map[string][]byte) (*httptest.Ser
 	return srv, log
 }
 
-func fetch(t *testing.T, url string) (*http.Response, []byte, error) {
+// fetch returns the status, the body read so far and the read error; the
+// response itself never escapes, so its body is always closed here.
+func fetch(t *testing.T, url string) (int, []byte, error) {
 	t.Helper()
 	resp, err := http.Get(url)
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
-	return resp, b, err
+	return resp.StatusCode, b, err
 }
 
 func TestServedDownloadFailuresAreNeverComplete(t *testing.T) {
@@ -144,21 +146,21 @@ func TestServedDownloadFailuresAreNeverComplete(t *testing.T) {
 
 	// A truncated gzip record fails after the status is committed: the
 	// transfer is cut, never a clean 200.
-	resp, body, err := fetch(t, srv.URL+"/records/exec_1/raw")
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	status, body, err := fetch(t, srv.URL+"/records/exec_1/raw")
+	require.Equal(t, http.StatusOK, status)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Less(t, len(body), len(big))
 
 	// An export part whose read fails mid-way is cut short as well.
-	resp, body, err = fetch(t, srv.URL+"/exports/cex_a/files/data/part-00000.jsonl.gz")
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	status, body, err = fetch(t, srv.URL+"/exports/cex_a/files/data/part-00000.jsonl.gz")
+	require.Equal(t, http.StatusOK, status)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.LessOrEqual(t, len(body), len(big))
 
 	// A failure before anything is committed is an error response.
-	resp, body, err = fetch(t, srv.URL+"/records/exec_small/raw")
+	status, body, err = fetch(t, srv.URL+"/records/exec_small/raw")
 	require.NoError(t, err)
-	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+	require.Equal(t, http.StatusInternalServerError, status)
 	require.Contains(t, string(body), "could not be read")
 }
 
@@ -251,17 +253,17 @@ func TestShortEOFIsNeverComplete(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	// Short within the buffered head: an error response, audited failed.
-	resp, _, err := fetch(t, srv.URL+"/exports/cex_a/files/manifest.json")
+	status, _, err := fetch(t, srv.URL+"/exports/cex_a/files/manifest.json")
 	require.NoError(t, err)
-	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+	require.Equal(t, http.StatusInternalServerError, status)
 	entries := log.take()
 	require.Len(t, entries, 1)
 	require.Equal(t, "failed", entries[0].Payload.(gin.H)["outcome"])
 	require.ErrorIs(t, entries[0].Error, io.ErrUnexpectedEOF)
 
 	// Short after the headers: the transfer is cut, audited aborted.
-	resp, _, err = fetch(t, srv.URL+"/exports/cex_a/files/data/part-00000.jsonl.gz")
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	status, _, err = fetch(t, srv.URL+"/exports/cex_a/files/data/part-00000.jsonl.gz")
+	require.Equal(t, http.StatusOK, status)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Eventually(t, func() bool { entries = append(entries[:0], log.take()...); return len(entries) == 1 }, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, "aborted", entries[0].Payload.(gin.H)["outcome"])

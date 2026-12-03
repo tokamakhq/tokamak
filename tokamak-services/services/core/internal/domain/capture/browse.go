@@ -239,6 +239,9 @@ type Detail struct {
 	Record   Row            `json:"record"`
 	Envelope map[string]any `json:"envelope"`
 	RawURL   string         `json:"raw_url"`
+	// RawServed is set when the store cannot presign (local storage): the
+	// HTTP layer then links RawURL to its own authenticated raw route.
+	RawServed bool `json:"-"`
 }
 
 // Record reads one record's object from its bucket and rebuilds the request
@@ -260,8 +263,8 @@ func (s *Service) Record(ctx context.Context, orgID uint, executionID string, pr
 	if err != nil {
 		return Detail{}, err
 	}
-	url, _ := store.Presign(ctx, row.ObjectKey, presignTTL)
-	return Detail{Record: row, Envelope: env, RawURL: url}, nil
+	url, err := store.Presign(ctx, row.ObjectKey, presignTTL)
+	return Detail{Record: row, Envelope: env, RawURL: url, RawServed: errors.Is(err, ErrPresignUnsupported)}, nil
 }
 
 // blockCache memoises blocks across the records of one read (a session's

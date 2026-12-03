@@ -19,6 +19,7 @@ import {
   type IdentityProvider,
   type LoginMethod,
 } from "@/services/auth-config-service";
+import { emailActionsAllowed, emailKnownOff, usePasswordEmail } from "@/lib/password-email-probe";
 import {
   MIN_PASSWORD_LENGTH,
   PasswordAuthError,
@@ -62,6 +63,15 @@ export function LoginForm({
 
   const [methods, setMethods] = useState<LoginMethod[] | null>(null);
   const [signupEnabled, setSignupEnabled] = useState(false);
+  // Without email (no SMTP, e.g. Tokamak Lite) a reset link cannot be sent,
+  // so the "Forgot password?" link is not offered at all. Read apart from the
+  // cached auth config: while it is pending or failed, email actions stay
+  // hidden, and a failed read offers a Retry that asks the server again.
+  const { probe: emailProbe, retry: retryEmailProbe } = usePasswordEmail();
+  const passwordEmail = emailActionsAllowed(emailProbe);
+  // Organization single sign-on is brokered by the identity provider; a
+  // deployment without one (Tokamak Lite) has nothing to continue to.
+  const [ssoAvailable, setSsoAvailable] = useState(true);
   const [view, setView] = useState<View>("signin");
   const [sentKind, setSentKind] = useState<SentKind>("verify");
 
@@ -84,6 +94,7 @@ export function LoginForm({
         if (cancelled) return;
         setMethods(loginMethodsOf(cfg));
         setSignupEnabled(Boolean(cfg.self_signup));
+        setSsoAvailable(Boolean(cfg.auth_url?.trim()) || cfg.auth_mode === "preview_local");
       })
       .catch(() => {
         // The config probe failing must not leave an empty dialog: fall back
@@ -472,7 +483,7 @@ export function LoginForm({
             </div>
           )}
 
-          {view === "signin" && (
+          {view === "signin" && ssoAvailable && (
             <Button
               type="button"
               variant="outline"
@@ -546,13 +557,15 @@ export function LoginForm({
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor={`login-password-${formId}`}>Password</Label>
-                  <button
-                    type="button"
-                    onClick={() => switchView("forgot")}
-                    className="text-xs font-medium text-primary hover:underline"
-                  >
-                    Forgot password?
-                  </button>
+                  {passwordEmail && (
+                    <button
+                      type="button"
+                      onClick={() => switchView("forgot")}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
                 </div>
                 <Input
                   id={`login-password-${formId}`}
@@ -686,7 +699,7 @@ export function LoginForm({
               <p className="text-center text-sm text-muted-foreground">
                 New to Tokamak? Enter your email above. Your account is created when you sign in.
               </p>
-            ) : passwordEnabled && signupEnabled ? (
+            ) : passwordEnabled && signupEnabled && passwordEmail ? (
               <p className="text-center text-sm text-muted-foreground">
                 New to Tokamak?{" "}
                 <button
@@ -697,6 +710,28 @@ export function LoginForm({
                   Create an account
                 </button>
               </p>
+            ) : emailKnownOff(emailProbe) && passwordEnabled ? (
+              // No email on this deployment (Tokamak Lite): an approved invite
+              // cannot reach anyone, so accounts come from the operator.
+              <p className="text-center text-sm text-muted-foreground">
+                Need an account? Ask your Tokamak administrator.
+              </p>
+            ) : emailProbe.status === "failed" && passwordEnabled ? (
+              // The email capability could not be read: no email-dependent
+              // path until it is, and a neutral way to ask again.
+              <p className="text-center text-sm text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={retryEmailProbe}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Retry
+                </button>{" "}
+                loading account options.
+              </p>
+            ) : emailProbe.status === "pending" && passwordEnabled ? (
+              // Still reading the email capability: offer nothing yet.
+              null
             ) : (
               <Button
                 variant="outline"

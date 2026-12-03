@@ -130,6 +130,7 @@ func (h *Handler) SelfExport(c *gin.Context) {
 	}
 	id := c.Param("exportId")
 	e, err := h.svc.SelfExportWithLinks(c.Request.Context(), org, user, id, h.presignTTL())
+	serveLinks(&e, selfExportsLink)
 	links := 0
 	for _, f := range e.Files {
 		if f.URL != "" {

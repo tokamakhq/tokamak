@@ -19,6 +19,13 @@ import (
 const (
 	baselineUp   = "000001_baseline.up.sql"
 	baselineDown = "000001_baseline.down.sql"
+	// localCredentialsUp/Down is the first forward migration (Tokamak Lite's
+	// local password directory). It adds three tables: local_credentials,
+	// local_bootstrap and local_install.
+	localCredentialsUp   = "000002_local_credentials.up.sql"
+	localCredentialsDown = "000002_local_credentials.down.sql"
+	baselineTables       = 39
+	allMigrationTables   = baselineTables + 3
 )
 
 // openMigrationTestDB provisions a throwaway schema, runs the real auth

@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [contract, gateway, core, auth, billing]
+        service: [contract, gateway, core, auth, billing, lite]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,6 +161,7 @@ jobs:
           - { image: billing, file: services-billing.Dockerfile }
           - { image: web, file: apps-web.Dockerfile }
           - { image: admin, file: apps-admin.Dockerfile }
+          - { image: lite, file: lite.Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

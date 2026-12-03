@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { useBillingEnabled } from "@/stores/deployment-store";
 import { ArrowLeft, ArrowRight, Building2, Check, KeyRound, Loader2, Users, Wallet } from "lucide-react";
 import { BrandLogo, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, Input, Label } from "@tokamak/ui";
 import { useOrganizationStore } from "@/stores/organization-store";
@@ -9,6 +10,7 @@ function CreateOrganizationPage() {
   const switchOrganization = useOrganizationStore((s) => s.switchOrganization);
   const hasOrganizations = useOrganizationStore((s) => s.organizations.length > 0);
   const nameInput = useRef<HTMLInputElement>(null);
+  const billingEnabled = useBillingEnabled();
   const [name, setName] = useState("");
   const [createdId, setCreatedId] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
@@ -102,7 +104,9 @@ function CreateOrganizationPage() {
                   {[
                     { icon: Users, title: "Invite your team", description: "Add members and organize them into teams." },
                     { icon: KeyRound, title: "Connect your apps", description: "Create API keys for your new organization." },
-                    { icon: Wallet, title: "Manage credit and budgets", description: "Add shared credit and set usage limits." },
+                    billingEnabled
+                      ? { icon: Wallet, title: "Manage credit and budgets", description: "Add shared credit and set usage limits." }
+                      : { icon: Wallet, title: "Set budgets", description: "Set usage limits for the organization and its teams." },
                   ].map(({ icon: Icon, title, description }) => (
                     <li key={title} className="flex gap-3">
                       <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

@@ -25,6 +25,8 @@ type Handler struct {
 	svc     *capture.Service
 	audit   *audit.AdminAuditLogger
 	presign time.Duration
+	// observe, when set (tests), sees every audit entry the handler writes.
+	observe func(audit.AdminAuditEntry)
 }
 
 // NewHandler wires the handler; audit may be nil.
@@ -55,13 +57,19 @@ func actor(c *gin.Context) (*uint, string, string) {
 }
 
 func (h *Handler) log(c *gin.Context, action string, orgID uint, payload any, status int, err error) {
-	if h.audit == nil {
+	if h.audit == nil && h.observe == nil {
 		return
 	}
 	_, id, email := actor(c)
-	h.audit.Log(c.Request.Context(), audit.AdminAuditEntry{AdminUserID: id, AdminEmail: email, Action: action,
+	entry := audit.AdminAuditEntry{AdminUserID: id, AdminEmail: email, Action: action,
 		Resource: "organization_capture", ResourceID: strconv.FormatUint(uint64(orgID), 10), Payload: payload,
-		StatusCode: status, IPAddress: c.ClientIP(), UserAgent: c.Request.UserAgent(), Error: err})
+		StatusCode: status, IPAddress: c.ClientIP(), UserAgent: c.Request.UserAgent(), Error: err}
+	if h.observe != nil {
+		h.observe(entry)
+	}
+	if h.audit != nil {
+		h.audit.Log(c.Request.Context(), entry)
+	}
 }
 
 func fail(c *gin.Context, err error) {
@@ -76,6 +84,10 @@ func fail(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "member_export_disabled"})
 	case errors.Is(err, capture.ErrExportInProgress):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "export_in_progress"})
+	case errors.Is(err, capture.ErrStorageIntegrity):
+		// The detail (sizes, names) stays server-side.
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "the stored object is incomplete or damaged", "code": "storage_integrity"})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	}

@@ -77,6 +77,10 @@ type PasswordAuthService struct {
 	cfg      PasswordAuthConfig
 	switches SignInSwitchReader
 	revoker  SessionRevoker
+	// local, when set, replaces the directory's password grant with a
+	// password Tokamak verifies itself (TOKAMAK_AUTH_PASSWORD_DIRECTORY=local). The
+	// email flows (sign-up, verification, reset) are then unavailable.
+	local *LocalPasswordVerifier
 }
 
 // SetSwitches makes the service consult a live policy instead of the static
@@ -122,6 +126,18 @@ func NewPasswordAuthService(dir CredentialDirectory, mailer AccountMailer, signe
 	return &PasswordAuthService{dir: dir, mailer: mailer, signer: signer, cfg: cfg}
 }
 
+// NewLocalPasswordAuthService builds the flow over Tokamak-verified
+// passwords (Tokamak Lite): sign-in only, with sessions Tokamak issues.
+// Accounts and passwords are set by an operator, never by self-service.
+func NewLocalPasswordAuthService(local *LocalPasswordVerifier, cfg PasswordAuthConfig) *PasswordAuthService {
+	if local == nil {
+		return nil
+	}
+	svc := NewPasswordAuthService(nil, nil, nil, cfg)
+	svc.local = local
+	return svc
+}
+
 // Capabilities reports which parts of the flow this replica can serve.
 type PasswordAuthCapabilities struct {
 	Login  bool `json:"login"`
@@ -130,15 +146,15 @@ type PasswordAuthCapabilities struct {
 }
 
 func (s *PasswordAuthService) Capabilities(ctx context.Context) PasswordAuthCapabilities {
-	if s == nil || s.dir == nil || !s.loginEnabled(ctx) {
+	if s == nil || (s.dir == nil && s.local == nil) || !s.loginEnabled(ctx) {
 		return PasswordAuthCapabilities{}
 	}
-	email := s.mailer != nil && s.signer != nil
+	email := s.mailer != nil && s.signer != nil && s.local == nil
 	return PasswordAuthCapabilities{Login: true, Signup: s.signupEnabled(ctx) && email, Email: email}
 }
 
 func (s *PasswordAuthService) loginReady(ctx context.Context) error {
-	if s == nil || s.dir == nil || !s.loginEnabled(ctx) {
+	if s == nil || (s.dir == nil && s.local == nil) || !s.loginEnabled(ctx) {
 		return passwordauth.ErrDisabled
 	}
 	return nil
@@ -148,7 +164,7 @@ func (s *PasswordAuthService) emailReady(ctx context.Context) error {
 	if err := s.loginReady(ctx); err != nil {
 		return err
 	}
-	if s.mailer == nil || s.signer == nil {
+	if s.local != nil || s.mailer == nil || s.signer == nil {
 		return passwordauth.ErrMailUnavailable
 	}
 	return nil
@@ -162,6 +178,9 @@ func (s *PasswordAuthService) Login(ctx context.Context, rawEmail, password, cli
 	email, err := passwordauth.NormalizeEmail(rawEmail)
 	if err != nil || password == "" || len(password) > passwordauth.MaxPasswordLength {
 		return passwordauth.TokenSet{}, passwordauth.ErrInvalidCredentials
+	}
+	if s.local != nil {
+		return s.local.Login(ctx, email, password)
 	}
 	tokens, err := s.dir.PasswordGrant(ctx, email, password, clientIP)
 	if errors.Is(err, passwordauth.ErrAccountSetupRequired) {
@@ -202,7 +221,7 @@ func (s *PasswordAuthService) Register(ctx context.Context, rawEmail, password, 
 	if err := s.loginReady(ctx); err != nil {
 		return err
 	}
-	if !s.signupEnabled(ctx) {
+	if s.local != nil || !s.signupEnabled(ctx) {
 		return passwordauth.ErrSignupDisabled
 	}
 	if err := s.emailReady(ctx); err != nil {

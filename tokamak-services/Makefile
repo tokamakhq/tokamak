@@ -20,6 +20,7 @@ GATEWAY_DIR     := $(GO_SERVICES_DIR)/gateway
 AUTH_DIR        := $(GO_SERVICES_DIR)/auth
 BILLING_DIR     := $(GO_SERVICES_DIR)/billing
 CORE_DIR        := $(GO_SERVICES_DIR)/core
+LITE_DIR        := $(GO_SERVICES_DIR)/lite
 BIN_DIR         := $(GO_SERVICES_DIR)/bin
 SWAG_VERSION    ?= v1.8.12
 # swag type-checks the services with the Go it runs on, and `go run pkg@version`
@@ -262,6 +263,7 @@ fmt:
 	@cd $(AUTH_DIR) && gofmt -w $$(go list -f '{{.Dir}}' ./...)
 	@cd $(BILLING_DIR) && gofmt -w $$(go list -f '{{.Dir}}' ./...)
 	@cd $(CORE_DIR) && gofmt -w $$(go list -f '{{.Dir}}' ./...)
+	@cd $(LITE_DIR) && gofmt -w $$(go list -f '{{.Dir}}' ./...)
 	@echo "  Code formatted"
 
 # CI runs the same target so local and CI signals stay aligned.
@@ -275,6 +277,7 @@ vet:
 	@cd $(AUTH_DIR) && go vet ./...
 	@cd $(BILLING_DIR) && go vet ./...
 	@cd $(CORE_DIR) && go vet ./...
+	@cd $(LITE_DIR) && go vet ./...
 	@echo "  Vet complete"
 
 routemanifest-check:
@@ -437,7 +440,7 @@ test-e2e-all: test-e2e-auth test-e2e-delegation test-e2e-boundary test-e2e-usage
 #   make golangci-all                     # the whole backlog, report only
 GOLANGCI_VERSION ?= v2.15.0
 GOLANGCI         := GOTOOLCHAIN=$(SWAG_GOTOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
-GO_MODULES       := contract gateway auth billing core tools
+GO_MODULES       := contract gateway auth billing core lite tools
 # Default base: the merge-base with origin/main when that branch already has the
 # services (so a PR is judged on its own diff); otherwise HEAD, i.e. only
 # uncommitted changes.

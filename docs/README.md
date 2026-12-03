@@ -33,6 +33,7 @@ Design records for cross-project work. A plan describes the world at the time it
 | [personal-and-shared-organization-onboarding.md](plans/personal-and-shared-organization-onboarding.md) | Personal and shared organization onboarding |
 | [voice-tts-stt-realtime.md](plans/voice-tts-stt-realtime.md), [tts-speech-endpoint.md](plans/tts-speech-endpoint.md) | Realtime, transcription and text-to-speech APIs |
 | [web-search-fetch.md](plans/web-search-fetch.md) | `POST /v1/web_search` and `/v1/web_fetch` |
+| [tokamak-lite.md](plans/tokamak-lite.md) | Tokamak Lite: one app container plus PostgreSQL, billing off, local email-and-password login |
 
 Backend-scoped plans (tenancy and access control, multi-provider billing, tokenomics) stay under [tokamak-services/docs/plans](../tokamak-services/docs/plans/).
 

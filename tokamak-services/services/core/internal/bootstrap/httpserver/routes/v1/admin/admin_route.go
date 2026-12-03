@@ -446,7 +446,12 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		coreOrg.Register(http.MethodGet, "/active-org/captures/exports", capturePolicy, ch.Exports, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/exports/preview", capturePolicy, ch.PreviewExport, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/exports/:exportId", capturePolicy, ch.Export, orgAdminRead)
+		// Served downloads for a store that cannot presign (local disk): the
+		// file name may hold "/" (data/part-00000.jsonl.gz), so it is a
+		// catch-all; the handler serves only a name the export lists.
+		coreOrg.Register(http.MethodGet, "/active-org/captures/exports/:exportId/files/*fileName", capturePolicy, ch.ExportFile, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/records/:executionId", capturePolicy, ch.Detail, orgAdminRead)
+		coreOrg.Register(http.MethodGet, "/active-org/captures/records/:executionId/raw", capturePolicy, ch.RecordRaw, orgAdminRead)
 
 		// A member's own data (/v1/me/captures/*): any member of the active
 		// organization, no RBAC permission — the subject is the caller, the
@@ -463,6 +468,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		self.Register(http.MethodPost, "/exports", selfPolicy, ch.SelfCreateExport, authMW)
 		self.Register(http.MethodGet, "/exports/preview", selfPolicy, ch.SelfPreviewExport, authMW)
 		self.Register(http.MethodGet, "/exports/:exportId", selfPolicy, ch.SelfExport, authMW)
+		self.Register(http.MethodGet, "/exports/:exportId/files/*fileName", selfPolicy, ch.SelfExportFile, authMW)
 	}
 
 	// Monthly usage reports (domain/usagereport). They name every

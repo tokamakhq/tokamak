@@ -65,7 +65,38 @@ func Ping(ctx context.Context, dsn string) error {
 	return db.PingContext(ctx)
 }
 
-func applySQLMigrations(ctx context.Context, db *sql.DB, schema string) error {
+// migrationExecutor is what the runner needs: a pool (*sql.DB, the service
+// boot path) or one pinned session (*sql.Conn, RunMigrationsOn).
+type migrationExecutor interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
+// RunMigrationsOn applies the auth migrations on one pinned session: every
+// statement, transaction and check runs on conn, never on another
+// connection. A caller that holds a session-level advisory lock on conn
+// (auth-local-user migrate-and-claim) therefore migrates only while it holds
+// that lock: if the session is lost, the next statement fails and nothing
+// further is applied (each migration commits atomically with its
+// schema_migrations row, so a lost session never leaves one half-applied).
+// conn's search_path is set to the schema, as RunMigrations binds its
+// connections, and left set.
+func RunMigrationsOn(ctx context.Context, conn *sql.Conn, schemaName string) error {
+	if conn == nil {
+		return fmt.Errorf("auth migrations: no connection")
+	}
+	schema, err := normalizeIdentifier(schemaName, "tokamak_auth")
+	if err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "SET search_path TO "+quoteIdent(schema)); err != nil {
+		return fmt.Errorf("bind auth migration session to schema: %w", err)
+	}
+	return applySQLMigrations(ctx, conn, schema)
+}
+
+func applySQLMigrations(ctx context.Context, db migrationExecutor, schema string) error {
 	quotedSchema := quoteIdent(schema)
 	if _, err := db.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+quotedSchema); err != nil {
 		return fmt.Errorf("create auth schema: %w", err)
@@ -115,7 +146,7 @@ CREATE TABLE IF NOT EXISTS %s.schema_migrations (
 	return nil
 }
 
-func migrationApplied(ctx context.Context, db *sql.DB, quotedSchema, name string) (bool, error) {
+func migrationApplied(ctx context.Context, db migrationExecutor, quotedSchema, name string) (bool, error) {
 	var exists bool
 	err := db.QueryRowContext(ctx,
 		fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s.schema_migrations WHERE version = $1)", quotedSchema),

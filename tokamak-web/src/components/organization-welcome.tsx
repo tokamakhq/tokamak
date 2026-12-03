@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@tokamak/ui";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
+import { useBillingEnabled } from "@/stores/deployment-store";
 
 export function OrganizationWelcome() {
   const { organizations, activeOrganizationId, switchOrganization, isSwitching } = useOrganizationStore();
@@ -10,6 +11,7 @@ export function OrganizationWelcome() {
   const [error, setError] = useState<string | null>(null);
   const sharedCount = organizations.filter((organization) => !organization.is_personal).length;
   const personalOnly = organizations.length === 1 && organizations[0].is_personal;
+  const billingEnabled = useBillingEnabled();
 
   async function select(organizationId: number) {
     setError(null);
@@ -26,7 +28,7 @@ export function OrganizationWelcome() {
     <DialogContent className="max-h-[85dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{personalOnly ? "Your personal account is ready" : "Choose your organization"}</DialogTitle>
-        <DialogDescription>{personalOnly ? "1 organization · your personal account. You can create or join a shared organization whenever you need one." : `${organizations.length} organizations · ${sharedCount} shared. Your current selection is preserved.`} API keys, permissions, usage and billing stay separate in each organization.</DialogDescription>
+        <DialogDescription>{personalOnly ? "1 organization · your personal account. You can create or join a shared organization whenever you need one." : `${organizations.length} organizations · ${sharedCount} shared. Your current selection is preserved.`} {billingEnabled ? "API keys, permissions, usage and billing stay separate in each organization." : "API keys, permissions and usage stay separate in each organization."}</DialogDescription>
       </DialogHeader>
       {!personalOnly && <div className="grid gap-2" aria-label="Your organizations">
         {organizations.map((organization) => <Button key={organization.id} variant="outline" disabled={isSwitching}

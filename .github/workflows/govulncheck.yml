@@ -45,6 +45,7 @@ jobs:
           - tokamak-services/services/contract
           - tokamak-services/services/core
           - tokamak-services/services/gateway
+          - tokamak-services/services/lite
           - tokamak-services/services/tools
           - tokamak-services/tests
           - tokamak-services/scripts/dev/fakeairwallex

@@ -1015,6 +1015,21 @@
     },
     {
       "service": "auth",
+      "key": "PASSWORD_DIRECTORY",
+      "type": "string",
+      "default": "keycloak",
+      "required": false,
+      "sources": [
+        "tokamak-services/services/auth/internal/http/server.go"
+      ],
+      "runtime": "TOKAMAK_AUTH_PASSWORD_DIRECTORY",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_AUTH_PASSWORD_DIRECTORY"
+    },
+    {
+      "service": "auth",
       "key": "PASSWORD_LOGIN_ENABLED",
       "type": "bool",
       "default": null,
@@ -3361,6 +3376,21 @@
     },
     {
       "service": "core",
+      "key": "BILLING_UI_DISABLED",
+      "type": "bool",
+      "default": "false",
+      "required": false,
+      "sources": [
+        "tokamak-services/services/core/internal/config/config.go"
+      ],
+      "runtime": "TOKAMAK_CORE_BILLING_UI_DISABLED",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_CORE_BILLING_UI_DISABLED"
+    },
+    {
+      "service": "core",
       "key": "TOKAMAK_BILLING_URL",
       "type": "string",
       "default": null,
@@ -3493,6 +3523,21 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_CAPTURE_FLUSH_INTERVAL"
+    },
+    {
+      "service": "core",
+      "key": "CAPTURE_LOCAL_STORAGE_PATH",
+      "type": "string",
+      "default": null,
+      "required": false,
+      "sources": [
+        "tokamak-services/services/core/internal/config/config.go"
+      ],
+      "runtime": "TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_CORE_CAPTURE_LOCAL_STORAGE_PATH"
     },
     {
       "service": "core",

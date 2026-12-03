@@ -3,6 +3,7 @@ package capture
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 )
 
@@ -105,6 +106,14 @@ type ObjectStore interface {
 	Presign(ctx context.Context, key string, ttl time.Duration) (string, error)
 	Bucket() string
 	Prefix() string
+}
+
+// ObjectOpener is an ObjectStore that can stream an object instead of
+// buffering it whole (Get). The served download routes use it when the store
+// implements it. size is the object's length, or -1 when unknown; the caller
+// closes the reader.
+type ObjectOpener interface {
+	Open(ctx context.Context, key string) (body io.ReadCloser, size int64, err error)
 }
 
 // StoreFactory builds object stores: the platform bucket, and a bucket from

@@ -38,6 +38,7 @@ import {
 } from "@tokamak/ui";
 
 import { useAuth } from "@/stores/auth-store";
+import { useBillingEnabled } from "@/stores/deployment-store";
 
 // The console's whole navigation, in one model the rail, the breadcrumbs and
 // the ⌘K palette all read from.
@@ -60,6 +61,8 @@ interface AdminNavGroup {
   id: string;
   label: string;
   items: AdminNavItem[];
+  /** Needs the deployment's billing service; hidden where it is absent (Tokamak Lite). */
+  billing?: boolean;
 }
 
 export const ADMIN_NAV: AdminNavGroup[] = [
@@ -107,6 +110,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   {
     id: "billing",
     label: "Billing",
+    billing: true,
     items: [
       {
         id: "billing",
@@ -156,6 +160,15 @@ const CHILD_ICON: Record<string, typeof Building2> = {
   "billing-fee-schedules": ReceiptText,
 };
 
+/**
+ * The navigation this deployment can serve. billingEnabled is the server's
+ * `billing_enabled` (unknown counts as on); it only ever removes the Billing
+ * section, it never grants anything.
+ */
+export function visibleAdminNav(billingEnabled: boolean): AdminNavGroup[] {
+  return ADMIN_NAV.filter((group) => billingEnabled || !group.billing);
+}
+
 export function isAdminPathActive(pathname: string, to: string): boolean {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
@@ -179,10 +192,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const billingEnabled = useBillingEnabled();
+  const groups = useMemo(() => visibleAdminNav(billingEnabled), [billingEnabled]);
 
   const nav: WorkspaceNavGroup[] = useMemo(
     () =>
-      ADMIN_NAV.map((group) => ({
+      groups.map((group) => ({
         id: group.id,
         label: group.label,
         items: group.items.map((item) => {
@@ -205,12 +220,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
           };
         }),
       })),
-    [pathname],
+    [groups, pathname],
   );
 
   const paletteItems: CommandPaletteItem[] = useMemo(
     () => [
-      ...ADMIN_NAV.flatMap((group) =>
+      ...groups.flatMap((group) =>
         group.items.flatMap((item) => {
           const Icon = item.icon;
           const own: CommandPaletteItem = {
@@ -237,7 +252,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         }),
       ),
     ],
-    [router],
+    [groups, router],
   );
 
   const breadcrumbs = useMemo(() => adminBreadcrumbs(pathname), [pathname]);

@@ -1,5 +1,5 @@
 {
   "title": "Self-Hosting",
   "root": true,
-  "pages": ["requirements", "installation", "configuration", "deployment", "upgrading", "troubleshooting"]
+  "pages": ["requirements", "installation", "lite", "configuration", "deployment", "upgrading", "troubleshooting"]
 }

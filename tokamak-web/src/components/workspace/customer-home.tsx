@@ -36,6 +36,7 @@ import { useAuth } from "@/stores/auth-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { PlatformPermissions, useOrgPermission, usePlatformRbacStore } from "@/stores/platform-rbac-store";
 import { useBillingStore } from "@/stores/billing-store";
+import { useBillingAvailability } from "@/stores/deployment-store";
 import { ORG_FEATURE_INSIGHTS, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES, orgFeatureOn, useOrgFeatures } from "@/stores/org-features-store";
 import { noticeSnoozed, useHomePreferences } from "@/stores/home-preferences-store";
 import { useLoaded, useMyTeams, useOrgMembers } from "@/components/people/people-data";
@@ -98,7 +99,10 @@ export function CustomerHome() {
 const EMPTY_FILTERS = {} as const;
 
 function ScopedHome({ orgId, orgName, personal, userId, userName, canManageLimits }: { orgId: number; orgName: string; personal: boolean; userId: string; userName?: string | null; canManageLimits: boolean }) {
-  const canBill = useOrgPermission(PlatformPermissions.OrgBillingView, orgId);
+  // The wallet needs both the permission and a deployment that ships billing
+  // (not Tokamak Lite); nothing reads it until the deployment has answered.
+  const billingAvailable = useBillingAvailability() === true;
+  const canBill = useOrgPermission(PlatformPermissions.OrgBillingView, orgId) && billingAvailable;
   const canDirectory = useOrgPermission(PlatformPermissions.OrgMembersView, orgId);
   const location = useLocation();
   const orgFeatures = useOrgFeatures(orgId);

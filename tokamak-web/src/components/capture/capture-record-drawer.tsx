@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, ExternalLink } from "lucide-react";
+import { ArrowRight, Download, ExternalLink } from "lucide-react";
 import {
   Button,
   Sheet,
@@ -17,7 +17,7 @@ import {
 import { ErrorBanner, formatCurrency, formatInt } from "@tokamak/analytics";
 
 import { useLoaded } from "@/components/people/people-data";
-import { captureService, type CaptureDetail, type CaptureRow } from "@/services/capture-service";
+import { captureService, downloadLinkKind, downloadServedFile, servedLinkKind, type CaptureDetail, type CaptureRow } from "@/services/capture-service";
 import { buildConversation } from "./capture-conversation-model";
 import { ConversationView, ToolsView } from "./capture-conversation";
 import { dialectLabel, formatMs, personLabel, rowMarkers, shortDateTime, stopLabel } from "./capture-model";
@@ -76,11 +76,7 @@ function RecordHeader({ detail, onClose }: { detail: CaptureDetail; onClose: () 
         {rowMarkers(r).map((m) => <Pill key={m} tone="warning">{m}</Pill>)}
       </div>
       <div className="flex flex-wrap gap-2">
-        {detail.raw_url ? (
-          <Button asChild variant="outline" size="xs">
-            <a href={detail.raw_url} target="_blank" rel="noreferrer noopener">Open raw JSON <ExternalLink className="size-3" aria-hidden /></a>
-          </Button>
-        ) : null}
+        <RawRecordLink url={detail.raw_url} name={`${r.execution_id}.json`} />
         {r.session_key ? (
           <Button asChild variant="outline" size="xs">
             <Link to="/insights/captures/sessions/$sessionKey" params={{ sessionKey: r.session_key }} onClick={onClose}>Session <ArrowRight className="size-3" aria-hidden /></Link>
@@ -108,7 +104,7 @@ function RecordTabs({ detail }: { detail: CaptureDetail }) {
       </TabsContent>
       <TabsContent value="tools"><ToolsView tools={conversation.tools} /></TabsContent>
       <TabsContent value="metadata">
-        <div className="rounded-lg border border-border bg-card p-4"><KeyValueList rows={metadataRows(detail.record, detail.envelope)} /></div>
+        <div className="rounded-lg border border-border bg-card p-4"><KeyValueList rows={metadataRows(detail.record, detail.envelope, servedLinkKind(detail.raw_url) === "record_raw")} /></div>
       </TabsContent>
       <TabsContent value="raw">
         <pre className="max-h-[70vh] overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs leading-5">{JSON.stringify(detail.envelope, null, 2)}</pre>
@@ -119,7 +115,12 @@ function RecordTabs({ detail }: { detail: CaptureDetail }) {
 
 const mono = (s: string) => <span className="font-mono text-xs">{s}</span>;
 
-function metadataRows(r: CaptureRow, envelope: Obj): { label: string; value: ReactNode }[] {
+/**
+ * servedRaw: the API serves this record's raw object itself because its store
+ * cannot presign, which is the local-disk store. That is the explicit signal;
+ * the bucket name is not (an S3 bucket may be called "local").
+ */
+function metadataRows(r: CaptureRow, envelope: Obj, servedRaw: boolean): { label: string; value: ReactNode }[] {
   const identity = obj(envelope.identity);
   const client = obj(envelope.client);
   const routing = obj(envelope.routing);
@@ -143,7 +144,54 @@ function metadataRows(r: CaptureRow, envelope: Obj): { label: string; value: Rea
     },
     { label: "Routing", value: mono(`${text(routing.route) || "—"} · ${dialectLabel(text(routing.dialect))}${text(routing.credential_source) ? ` · ${text(routing.credential_source)}` : ""}`) },
     { label: "Capture", value: <>{r.capture_mode}{r.content_omitted ? " · content omitted" : ""}{r.truncated ? " · body truncated" : ""}</> },
-    { label: "Storage", value: mono(r.object_key ? `s3://${r.bucket ?? ""}/${r.object_key}` : r.storage_provider || "—") },
+    { label: "Storage", value: mono(r.object_key ? (servedRaw ? `local disk: ${r.object_key}` : `s3://${r.bucket ?? ""}/${r.object_key}`) : r.storage_provider || "—") },
     { label: "Redaction", value: <>{r.redactions === 1 ? "1 span redacted" : `${formatInt(r.redactions)} spans redacted`}{redaction.enabled === false ? " · redaction off" : text(redaction.version) ? ` · redactor ${text(redaction.version)}` : ""}</> },
   ];
+}
+
+/**
+ * The raw record's link: a served route is fetched with the token, an absolute
+ * presigned URL opens as a plain link, any other non-empty value gets no link.
+ */
+export function RawRecordLink({ url, name }: { url: string | undefined | null; name: string }) {
+  if (!url) return null;
+  const kind = downloadLinkKind(url);
+  if (kind === "served") return <RawDownload url={url} name={name} />;
+  if (kind === "presigned") {
+    return (
+      <Button asChild variant="outline" size="xs">
+        <a href={url} target="_blank" rel="noreferrer noopener">Open raw JSON <ExternalLink className="size-3" aria-hidden /></a>
+      </Button>
+    );
+  }
+  return <span className="text-xs text-muted-foreground" data-testid="download-unavailable">Download unavailable</span>;
+}
+
+/**
+ * The raw record when the API serves it itself (local capture storage): a
+ * plain link would not carry the session token, so the click fetches it and
+ * saves the JSON.
+ */
+function RawDownload({ url, name }: { url: string; name: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const onClick = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await downloadServedFile(url, name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button variant="outline" size="xs" onClick={() => void onClick()} disabled={busy}>
+        {busy ? "Downloading…" : "Download raw JSON"} <Download className="size-3" aria-hidden />
+      </Button>
+      {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}
+    </>
+  );
 }

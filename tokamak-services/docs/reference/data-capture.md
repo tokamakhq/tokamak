@@ -137,6 +137,77 @@ repeated purge retries. The audit entry records both counts.
 Hive-style partitions read directly in Athena, DuckDB and Spark. The platform
 bucket is `ARCHIVE_S3_*` under `CAPTURE_S3_KEY_PREFIX` (default `captures`).
 
+With no platform bucket configured, `TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH`
+makes a directory on core's disk the platform store instead (Tokamak Lite sets
+it to `/data/capture`). The unprefixed catalog key `CAPTURE_LOCAL_STORAGE_PATH`
+is accepted only as a legacy alias, with a startup warning; use the runtime
+name. The key layout is the same; files are written atomically
+with mode 0600, and keys that are absolute or escape the directory are
+refused. It suits a single core instance only. A local store cannot presign,
+so record and export links become API paths that stream the object through
+core under the route's own authorization:
+`GET /v1/admin/active-org/captures/exports/:exportId/files/*fileName`,
+`GET /v1/me/captures/exports/:exportId/files/*fileName` (the export's owner
+only) and `GET /v1/admin/active-org/captures/records/:executionId/raw`. Only a
+file listed in that finished export is served.
+
+When both are configured, S3 is preferred, subject to a backend-switch guard.
+Core records which backend owns the platform capture objects in the one-row
+table `capture_platform_backend` (core migration
+`000002_capture_platform_backend`; `backend` is `s3` or `local`), and claims
+it at startup, before the platform store is handed to anything (reads,
+presigns, deletes and writes alike):
+
+- **A row exists:** it is the owner. The platform store starts only if the
+  configured backend matches it.
+- **No row:** core claims one, atomically (insert if absent, then read back,
+  so concurrent starts settle on one owner). If any platform evidence already
+  exists (a capture record, export, session or block stored with the
+  `platform` provider, or a pending platform upload in the outbox), the owner
+  is `s3`, whatever the bucket is called, because the platform store was
+  S3-only before Tokamak Lite. Otherwise the configured backend is claimed.
+  A local directory is claimed only after it has been initialized
+  successfully, so a failed local start leaves no claim behind. A missing row
+  is thus claimed, never treated as permission to start either backend.
+
+When the recorded owner differs from the configured backend, core does not
+start the platform store: its log names both backends and points to the move
+procedure below, and platform rows fail to resolve with a clear error instead
+of reaching a store that never held them. Adding an S3 bucket to an install
+whose objects live in the local directory therefore stops the platform store
+rather than silently repointing existing records, sessions, exports and
+blocks.
+
+To keep serving the existing objects, keep the current configuration. To move
+between backends, which is a manual operator step:
+
+1. Optionally pre-copy the platform objects to the new backend under the
+   same keys (`<prefix>/org=<id>/...`; the local directory and the bucket use
+   the same layout) while core still runs, to shorten the outage.
+2. Stop every core instance and let it drain, and keep all of them stopped
+   until step 6. The recorded backend is checked when a store starts, so it
+   does not fence a running core: a core left running keeps writing to the
+   old backend after the row changes.
+3. Make the final copy of every platform object, now that nothing writes.
+4. Verify the copy: the same keys and sizes (or checksums) on both sides.
+5. Record the new owner, in core's schema, with an upsert keyed by the
+   singleton row id. A database upgraded from before the table existed may
+   have no row at all: its `s3` owner is inferred from the existing platform
+   rows until core first claims it, and a plain `UPDATE` would then change
+   nothing. The upsert works in both cases:
+
+   ```sql
+   INSERT INTO capture_platform_backend (id, backend) VALUES (1, 'local')
+     ON CONFLICT (id) DO UPDATE SET backend = EXCLUDED.backend, recorded_at = now();
+   ```
+
+   Use `'s3'` when moving to a bucket, `'local'` when moving to the local
+   directory. Then verify the row:
+   `SELECT id, backend, recorded_at FROM capture_platform_backend;` must
+   return exactly one row, `id = 1`, with the new backend.
+6. Change the configuration (for S3, set the bucket and remove
+   `TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH`), then start core again.
+
 Records, blocks and export parts are gzip bytes stored as `application/gzip`
 with `Cache-Control: no-transform` and **no `Content-Encoding`**. Objects
 written before 2026-10-01 carried `Content-Encoding: gzip`; a proxy in front

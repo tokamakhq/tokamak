@@ -1,0 +1,115 @@
+---
+title: Tokamak Lite
+description: One container plus PostgreSQL, for self-hosting, evaluation and usage tracking
+---
+
+Tokamak Lite runs the gateway, core and auth services, the web app and the platform console in a single container. Its only dependency is PostgreSQL. It has routing, usage tracking, analytics, insights, data capture, guardrails, API keys and roles, but no billing: nothing is charged, and usage costs are still recorded and shown.
+
+Use the full deployment instead when you need prepaid credit, single sign-on through an identity provider, or more than one core instance.
+
+## Start it
+
+From a checkout of the repository:
+
+```bash
+IFS= read -rs -p 'PostgreSQL superuser password: ' LITE_POSTGRES_SUPERUSER_PASSWORD; echo
+IFS= read -rs -p 'Auth database password: ' LITE_POSTGRES_AUTH_PASSWORD; echo
+IFS= read -rs -p 'Core database password: ' LITE_POSTGRES_CORE_PASSWORD; echo
+IFS= read -rs -p 'Administrator password: ' TOKAMAK_LITE_ADMIN_PASSWORD; echo
+export LITE_POSTGRES_SUPERUSER_PASSWORD LITE_POSTGRES_AUTH_PASSWORD LITE_POSTGRES_CORE_PASSWORD TOKAMAK_LITE_ADMIN_PASSWORD
+TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
+  docker compose -f infra/docker/tokamak/compose.lite.yml up -d --build
+```
+
+The passwords are read without echo, so they never land in your shell history. All three database passwords are required by every `docker compose` command for this file; keep them in a secret manager or a `.env` file only you can read.
+
+On a newly initialized database, Lite does not connect as a database superuser, and its two services cannot read or change each other's data. On the database's first start, the PostgreSQL superuser (password `LITE_POSTGRES_SUPERUSER_PASSWORD`) creates one role for the auth service (`LITE_POSTGRES_AUTH_USER`, default `lite_auth`) and one for the core service (`LITE_POSTGRES_CORE_USER`, default `lite_core`). Each role owns only its own part of the database and cannot create roles or databases. Lite never receives the superuser password. This applies only to a database volume created with the current Compose file: an older volume keeps the roles it was created with. The [deployment guide](https://github.com/tokamakhq/tokamak/blob/main/docs/deployment.md#tokamak-lite) explains the roles and this existing-volume limitation.
+
+- Web app and API: `http://localhost:8080`
+- Platform console: `http://localhost:8081`
+
+Sign in with the administrator email and password. The account is a platform owner. It is created once: later starts never recreate it, even if accounts are deleted.
+
+### Remove the administrator password
+
+Docker keeps the administrator password in the container's configuration. Running `unset` in your shell, restarting the container or rebooting the host does not remove it from there. Once you have signed in, drop the password from your Compose inputs and recreate the Lite container without it. Your data volumes are kept:
+
+```bash
+unset TOKAMAK_LITE_ADMIN_PASSWORD   # also remove it from any .env file Compose reads
+TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
+  docker compose -f infra/docker/tokamak/compose.lite.yml up -d --force-recreate tokamak-lite
+```
+
+Do not run `docker compose down -v`: it deletes the volumes. Create a shared organization from the web app, then turn on its features (data capture, guardrails, insights) under **Organizations** in the console. People you add get a personal organization at their first sign-in.
+
+Point your tools at `http://localhost:8080/v1` with an API key created in the web app.
+
+## Sign-in
+
+Lite signs people in with an email and password that it checks itself. There is no self-service sign-up and no password-reset email. Run these commands on the Docker host, from the repository checkout. `docker compose ... exec -T tokamak-lite` runs the account command inside the Lite service and passes the password on its standard input. Use the same Compose project as at startup (the same `-p` / `--project-name` or `COMPOSE_PROJECT_NAME`), so the command reaches the installation you mean.
+
+To reset a password, name the existing account. If no account uses the address, the command fails, so a typo never creates a new account:
+
+```bash
+IFS= read -rs -p 'New password: ' TOKAMAK_LOCAL_USER_PASSWORD; echo
+printf '%s\n' "$TOKAMAK_LOCAL_USER_PASSWORD" | \
+  docker compose -f infra/docker/tokamak/compose.lite.yml exec -T tokamak-lite tokamak-lite user set-password --email person@example.com
+unset TOKAMAK_LOCAL_USER_PASSWORD
+```
+
+To add a person, add `--create`. Use it only when you mean to create an account. The new account gets the platform Member role, the baseline every account has:
+
+```bash
+IFS= read -rs -p 'New password: ' TOKAMAK_LOCAL_USER_PASSWORD; echo
+printf '%s\n' "$TOKAMAK_LOCAL_USER_PASSWORD" | \
+  docker compose -f infra/docker/tokamak/compose.lite.yml exec -T tokamak-lite tokamak-lite user set-password --email person@example.com --create
+unset TOKAMAK_LOCAL_USER_PASSWORD
+```
+
+These commands work only after Lite has started once.
+
+### Add another platform owner
+
+To add an owner, for example to replace the first administrator, add `--platform-owner`. It additionally grants the platform Owner role to that one account:
+
+```bash
+IFS= read -rs -p 'New owner password: ' TOKAMAK_LOCAL_USER_PASSWORD; echo
+printf '%s\n' "$TOKAMAK_LOCAL_USER_PASSWORD" | \
+  docker compose -f infra/docker/tokamak/compose.lite.yml exec -T tokamak-lite tokamak-lite user set-password --email owner@example.com --create --platform-owner
+unset TOKAMAK_LOCAL_USER_PASSWORD
+```
+
+Sign in to the console as the new owner and confirm it has the platform Owner role before you retire the original administrator.
+
+Setting a password ends that person's existing sessions. After 10 wrong passwords an account is locked for 15 minutes.
+
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `LITE_POSTGRES_SUPERUSER_PASSWORD` | none, required | Compose only: the PostgreSQL superuser's password (user `LITE_POSTGRES_SUPERUSER`, default `postgres`), used only to create Lite's database role on the first start |
+| `LITE_POSTGRES_AUTH_USER` / `LITE_POSTGRES_AUTH_PASSWORD` | `lite_auth` / none, required | Compose only: the role the auth service connects as; it owns only auth's schema |
+| `LITE_POSTGRES_CORE_USER` / `LITE_POSTGRES_CORE_PASSWORD` | `lite_core` / none, required | Compose only: the role the core service connects as; it owns only core's schema |
+| `TOKAMAK_LITE_DB_HOST`, `_PORT`, `_NAME`, `_SSLMODE`, `_AUTH_USER`, `_AUTH_PASSWORD`, `_CORE_USER`, `_CORE_PASSWORD` | set by the Compose file; port `5432`, sslmode `disable` | The database as separate parts, with one login for the auth service and one for core, so a password may contain any character. A shared `TOKAMAK_LITE_DB_USER` / `_PASSWORD` is used for a service whose own login is unset. |
+| `TOKAMAK_LITE_DATABASE_URL`, `TOKAMAK_LITE_AUTH_DATABASE_URL`, `TOKAMAK_LITE_CORE_DATABASE_URL` | none | The database as one `postgres://` URL instead (parts URL-encoded): shared, or per service. These take precedence over the parts. |
+| `TOKAMAK_LITE_PUBLIC_URL` | `http://localhost:` plus the web port (Compose: the published host port) | Origin people and tools use for the web app and API: scheme, host and optional port, with no path, query or credentials. Write an internationalized domain name in its punycode (`xn--`) form. |
+| `TOKAMAK_LITE_ADMIN_PUBLIC_URL` | `http://localhost:` plus the console port (Compose: the published host port) | Origin of the platform console. Must be a different origin from the public URL. |
+| `TOKAMAK_LITE_TRUSTED_PROXIES` | none | Comma-separated addresses or CIDRs of a reverse proxy in front of Lite whose `X-Forwarded-*` headers are trusted. Headers from anyone else are replaced. |
+| `TOKAMAK_LITE_ADMIN_EMAIL` / `TOKAMAK_LITE_ADMIN_PASSWORD` | none | The first administrator, created once on the first start. Both are needed for that start; afterwards you can remove the password. A password without an email stops Lite from starting until the first administrator exists, and is ignored after that. |
+
+Other service settings, such as `TOKAMAK_CORE_INSIGHTS_SUMMARY_MODEL`, pass straight through to the service they name. Settings that Lite must keep consistent between its services (ports, database schemas, signing and encryption secrets) are ignored with a warning.
+
+## Going beyond your own machine
+
+The Compose file publishes both ports on `127.0.0.1` only. Before others can reach Lite:
+
+1. Put a TLS-terminating reverse proxy in front of ports 8080 and 8081.
+2. Set `TOKAMAK_LITE_PUBLIC_URL` and `TOKAMAK_LITE_ADMIN_PUBLIC_URL` to the proxy's `https://` addresses. Lite then applies its production checks.
+3. Set `TOKAMAK_LITE_TRUSTED_PROXIES` to the proxy's address, so Lite believes the proxy when it says the request arrived over HTTPS.
+4. Use a strong PostgreSQL password.
+
+## Back up
+
+Back up the database and the whole `lite-data` volume together, and restore them together. On first start Lite writes its signing and encryption keys to `/data/secrets/lite.env` in that volume. Without that file, everyone is signed out and stored provider keys can no longer be read, so Lite refuses to start against an existing database whose `lite.env` is missing rather than inventing new keys. Captured request bodies are also kept in this volume: a database restored without it keeps the capture records but loses their bodies.
+
+`lite.env` holds only the keys Lite generated. If you supply any key yourself as a `TOKAMAK_LITE_*` variable, it is not in that file, so the database and volume alone are not a complete backup. Keep the original value of every key you supply in a secret store you can recover, and supply the same values when you restore. Lite will not start without them, and a new value cannot decrypt the restored data.

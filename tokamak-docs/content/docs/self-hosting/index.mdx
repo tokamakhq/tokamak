@@ -25,6 +25,8 @@ Optional:
 | Docs | This documentation site |
 | Prometheus / Grafana / Jaeger / Pyroscope | Observability stack |
 
+For a single host without billing, [Tokamak Lite](/self-hosting/lite) runs gateway, core, auth and both apps in one container next to PostgreSQL.
+
 Keycloak is optional and is not started by the base Compose stack. If you want OIDC login, point Tokamak at an existing Keycloak installation. For local development, the `compose.keycloak.yml` override runs one for you, and preview-login mode needs no identity provider at all; use either only on a development machine.
 
 ## Next steps

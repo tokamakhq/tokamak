@@ -1,5 +1,6 @@
 import { fetchJsonWithAuth } from "@/lib/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
+import { billingKnownDisabled } from "@/stores/deployment-store";
 
 // The admin console's client for billing's operator surface, relayed by core
 // under /v1/admin/billing/ops. Core holds the ops token; the console never
@@ -310,8 +311,25 @@ function requireReason<T extends ReasonedAction>(body: T): T {
   return { ...body, reason: body.reason.trim() };
 }
 
+/**
+ * BillingUnavailableError: this deployment ships no billing service (Tokamak
+ * Lite advertises `billing_enabled: false`), so no request was sent.
+ */
+export class BillingUnavailableError extends Error {
+  constructor() {
+    super("Billing is not available on this deployment.");
+    this.name = "BillingUnavailableError";
+  }
+}
+
+/** Every billing ops request passes here: nothing is sent where billing is absent. */
+function opsFetch<T>(url: string, init?: Parameters<typeof fetchJsonWithAuth>[1]): Promise<T> {
+  if (billingKnownDisabled()) return Promise.reject(new BillingUnavailableError());
+  return init ? fetchJsonWithAuth<T>(url, init) : fetchJsonWithAuth<T>(url);
+}
+
 async function post<T>(path: string, body: ReasonedAction): Promise<T> {
-  const result = await fetchJsonWithAuth<T>(`${OPS}${path}`, {
+  const result = await opsFetch<T>(`${OPS}${path}`, {
     method: "POST",
     body: JSON.stringify(requireReason(body)),
   });
@@ -325,23 +343,23 @@ export const billingAdminService = {
   // `count` on every list response is the size of the page returned — at most
   // `limit` rows — not the number of matches. The pages show a CapNotice when a
   // page is full so a capped list is never read as the whole population.
-  report: (days?: number) => fetchJsonWithAuth<BillingReport>(`${OPS}/report${qs({ days })}`),
+  report: (days?: number) => opsFetch<BillingReport>(`${OPS}/report${qs({ days })}`),
   wallets: (p: WalletListParams = {}) =>
-    fetchJsonWithAuth<{ wallets: OpsWallet[]; count: number; as_of: string }>(`${OPS}/wallets${qs(p)}`),
-  wallet: (subject: string) => fetchJsonWithAuth<WalletDetail>(`${OPS}/wallets/${encodeURIComponent(subject)}`),
+    opsFetch<{ wallets: OpsWallet[]; count: number; as_of: string }>(`${OPS}/wallets${qs(p)}`),
+  wallet: (subject: string) => opsFetch<WalletDetail>(`${OPS}/wallets/${encodeURIComponent(subject)}`),
   freezeHolds: (subject: string, history = false) =>
-    fetchJsonWithAuth<{ holds: FreezeHold[]; active_holds: number; frozen: boolean }>(
+    opsFetch<{ holds: FreezeHold[]; active_holds: number; frozen: boolean }>(
       `${OPS}/wallets/${encodeURIComponent(subject)}/freeze-holds${qs({ history: history ? 1 : undefined })}`,
     ),
-  feeSchedules: () => fetchJsonWithAuth<{ fee_schedules: FeeSchedule[]; count: number; as_of: string }>(`${OPS}/fee-schedules`),
+  feeSchedules: () => opsFetch<{ fee_schedules: FeeSchedule[]; count: number; as_of: string }>(`${OPS}/fee-schedules`),
   deposits: (p: { min_age_seconds?: number; limit?: number } = {}) =>
-    fetchJsonWithAuth<{ deposits: OpsDeposit[]; count: number; oldest_age_seconds: number; as_of: string }>(`${OPS}/deposits${qs(p)}`),
+    opsFetch<{ deposits: OpsDeposit[]; count: number; oldest_age_seconds: number; as_of: string }>(`${OPS}/deposits${qs(p)}`),
   inbox: (p: { state?: string; min_age_seconds?: number; limit?: number } = {}) =>
-    fetchJsonWithAuth<{ events: InboxEvent[]; count: number; as_of: string }>(`${OPS}/inbox${qs(p)}`),
+    opsFetch<{ events: InboxEvent[]; count: number; as_of: string }>(`${OPS}/inbox${qs(p)}`),
   refundOrders: (p: { in_flight?: boolean; billing_subject_id?: string; deposit_id?: string } = {}) =>
-    fetchJsonWithAuth<{ refund_orders: RefundOrder[]; count: number }>(`${OPS}/refund-orders${qs(p)}`),
+    opsFetch<{ refund_orders: RefundOrder[]; count: number }>(`${OPS}/refund-orders${qs(p)}`),
   disputes: (p: { state?: string; limit?: number } = {}) =>
-    fetchJsonWithAuth<{ disputes: Dispute[]; count: number; as_of?: string }>(`${OPS}/disputes${qs(p)}`),
+    opsFetch<{ disputes: Dispute[]; count: number; as_of?: string }>(`${OPS}/disputes${qs(p)}`),
 
   // mutations — every one needs a reason; core names the administrator
   setActivation: (subject: string, body: ActivationChange) =>

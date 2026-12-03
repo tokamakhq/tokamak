@@ -334,9 +334,36 @@ func (s *Store) EnsureApprovedInvite(ctx context.Context, newID, email string, r
 			_ = tx.Rollback()
 		}
 	}()
+	out, err := ensureApprovedInviteTx(ctx, tx, newID, email, reviewerID)
+	if err != nil {
+		return invite.Invite{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return invite.Invite{}, fmt.Errorf("commit ensure-approved: %w", err)
+	}
+	tx = nil
+	return out, nil
+}
 
+// EnsureApprovedInviteTx is EnsureApprovedInvite inside the caller's
+// transaction: the same lookup and write, committed (or rolled back) with
+// the caller's other writes.
+func (s *Store) EnsureApprovedInviteTx(ctx context.Context, tx *sql.Tx, newID, email string, reviewerID int64) (invite.Invite, error) {
+	if s == nil {
+		return invite.Invite{}, ErrNoCredential
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return invite.Invite{}, invite.ErrInvalidEmail
+	}
+	return ensureApprovedInviteTx(ctx, tx, newID, email, reviewerID)
+}
+
+// ensureApprovedInviteTx is the single implementation behind both: email is
+// already normalised.
+func ensureApprovedInviteTx(ctx context.Context, tx *sql.Tx, newID, email string, reviewerID int64) (invite.Invite, error) {
 	var existingID, existingStatus string
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 SELECT id, status FROM invite_requests
 WHERE lower(email) = $1 AND deleted_at IS NULL
 ORDER BY requested_at DESC
@@ -376,10 +403,6 @@ FROM invite_requests WHERE id = $1`, targetID)
 	if err != nil {
 		return invite.Invite{}, fmt.Errorf("reload ensured invite: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return invite.Invite{}, fmt.Errorf("commit ensure-approved: %w", err)
-	}
-	tx = nil
 	return out, nil
 }
 

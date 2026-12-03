@@ -16,6 +16,21 @@ export interface AuthConfig {
   login_methods?: LoginMethod[];
   /** Customer-app sign-up; the console never offers it. */
   self_signup?: boolean;
+  /**
+   * Whether this deployment ships the billing service. False on Tokamak Lite,
+   * where there is no billing to operate. Absent on older backends, which
+   * always shipped it, so absent reads as true (billingEnabledOf).
+   */
+  billing_enabled?: boolean;
+}
+
+/**
+ * Whether the deployment serves billing. Only an explicit `false` turns it
+ * off; an older backend without the field always had billing. A deployment
+ * fact, never a permission.
+ */
+export function billingEnabledOf(cfg: Pick<AuthConfig, "billing_enabled"> | null | undefined): boolean {
+  return cfg?.billing_enabled !== false;
 }
 
 const KNOWN_LOGIN_METHODS: readonly LoginMethod[] = ["password", "email_code", "google", "microsoft"];
@@ -89,6 +104,57 @@ async function fetchSignInMethods(): Promise<SignInMethodsState | null> {
       email_code: body.email_code === true,
       self_signup: body.self_signup === true,
     };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Whether the password flow can send email (reset links, sign-up
+ * verification), from GET /auth/password/capabilities:
+ *  - true / false: the server answered (false on a deployment without SMTP);
+ *  - true also for a backend without the endpoint (404/405), which predates
+ *    the capability and always had email;
+ *  - null: the read failed (network, timeout, other status, malformed body).
+ *    That is not an answer: it is not cached, so a later read (the sign-in form's Retry, or its next mount) asks
+ *    again, and until then the caller hides email-dependent affordances.
+ * It is read independently of the cached auth config, so a transient failure
+ * here never sticks for the page session.
+ */
+let passwordEmailCached: boolean | null = null;
+let passwordEmailInflight: Promise<boolean | null> | null = null;
+
+export function getPasswordEmail(): Promise<boolean | null> {
+  if (passwordEmailCached !== null) return Promise.resolve(passwordEmailCached);
+  if (passwordEmailInflight) return passwordEmailInflight;
+  passwordEmailInflight = fetchPasswordEmail()
+    .then((v) => {
+      if (v !== null) passwordEmailCached = v;
+      return v;
+    })
+    .finally(() => {
+      passwordEmailInflight = null;
+    });
+  return passwordEmailInflight;
+}
+
+/** For tests: forget a confirmed password-email answer. */
+export function resetPasswordEmailCache(): void {
+  passwordEmailCached = null;
+  passwordEmailInflight = null;
+}
+
+async function fetchPasswordEmail(): Promise<boolean | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTH_CONFIG_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${TOKAMAK_API_BASE_URL}auth/password/capabilities`, { signal: controller.signal });
+    if (res.status === 404 || res.status === 405) return true;
+    if (!res.ok) return null;
+    const body = (await res.json()) as { email?: unknown };
+    return typeof body.email === "boolean" ? body.email : null;
   } catch {
     return null;
   } finally {

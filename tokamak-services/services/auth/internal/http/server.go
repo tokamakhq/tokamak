@@ -16,6 +16,7 @@ import (
 	"tokamak/auth/internal/domain/apikey"
 	"tokamak/auth/internal/domain/appaccess"
 	"tokamak/auth/internal/domain/emaillogin"
+	"tokamak/auth/internal/domain/localpassword"
 	"tokamak/auth/internal/domain/passwordauth"
 	authdatabase "tokamak/auth/internal/infrastructure/database"
 	"tokamak/auth/internal/infrastructure/invitemail"
@@ -114,6 +115,12 @@ type Config struct {
 	// manage-users and view-users roles.
 	PasswordLoginEnabled bool
 	SelfSignupEnabled    bool
+	// PasswordDirectory is who checks a password: "keycloak" (the default,
+	// the realm holds the hash) or "local", where Tokamak stores an argon2id
+	// hash itself and issues its own sessions (Tokamak Lite). "local" has no
+	// self-service sign-up, verification or reset email; an operator sets
+	// passwords with the auth-local-user command.
+	PasswordDirectory string
 	// EmailCodeLoginEnabled turns on sign-in by a one-time code or link sent
 	// by email. It shares the Keycloak settings above (to resolve the
 	// address to an account), the invitation SMTP settings, and issues
@@ -203,6 +210,7 @@ func LoadConfig() Config {
 
 		PasswordLoginEnabled:        serviceruntime.BoolEnv("PASSWORD_LOGIN_ENABLED"),
 		SelfSignupEnabled:           serviceruntime.BoolEnv("SELF_SIGNUP_ENABLED"),
+		PasswordDirectory:           strings.ToLower(strings.TrimSpace(serviceruntime.Env("PASSWORD_DIRECTORY", "keycloak"))),
 		EmailCodeLoginEnabled:       serviceruntime.BoolEnv("EMAIL_CODE_LOGIN_ENABLED"),
 		KeycloakBaseURL:             serviceruntime.Env("KEYCLOAK_BASE_URL", ""),
 		KeycloakRealm:               serviceruntime.Env("KEYCLOAK_REALM", ""),
@@ -749,6 +757,13 @@ func newKeycloakDirectory(cfg Config) (*keycloakdir.Directory, string) {
 // failure: that is a deployment mistake, and answering every sign-in attempt
 // with an outage would hide it.
 func newSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *application.TokenService, sender *invitemail.Sender, dir *keycloakdir.Directory, dirReason string) (*application.PasswordAuthService, *application.EmailLoginService, *application.SignInPolicy) {
+	switch cfg.PasswordDirectory {
+	case "", "keycloak":
+	case "local":
+		return newLocalSignInServices(cfg, store, tokenSvc)
+	default:
+		log.Fatal().Str("password_directory", cfg.PasswordDirectory).Msg("PASSWORD_DIRECTORY must be keycloak or local")
+	}
 	reasons := map[string]string{}
 
 	var passwordSvc *application.PasswordAuthService
@@ -817,6 +832,46 @@ func newSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *applicat
 		Bool("password_on", eff.Password).Bool("email_code_on", eff.EmailCode).Bool("signup_on", eff.SelfSignup).
 		Msg("Tokamak sign-in methods")
 	return passwordSvc, emailSvc, policy
+}
+
+// newLocalSignInServices wires sign-in for a deployment where Tokamak checks
+// passwords itself (PASSWORD_DIRECTORY=local, Tokamak Lite). Email and
+// password is the only method; there is no emailed code and no self-service
+// sign-up, because there is no identity provider or mail delivery to back
+// them. Mixing it with Keycloak is a boot failure: two places holding a
+// password for one address is how accounts get confused.
+func newLocalSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *application.TokenService) (*application.PasswordAuthService, *application.EmailLoginService, *application.SignInPolicy) {
+	switch {
+	case cfg.KeycloakEnabled:
+		log.Fatal().Msg("PASSWORD_DIRECTORY=local cannot be combined with KEYCLOAK_ENABLED")
+	case cfg.EmailCodeLoginEnabled:
+		log.Fatal().Msg("PASSWORD_DIRECTORY=local has no emailed-code sign-in; unset EMAIL_CODE_LOGIN_ENABLED")
+	case cfg.SelfSignupEnabled:
+		log.Fatal().Msg("PASSWORD_DIRECTORY=local has no self-service sign-up; unset SELF_SIGNUP_ENABLED")
+	case store == nil:
+		log.Fatal().Msg("PASSWORD_DIRECTORY=local needs the auth database")
+	case tokenSvc == nil:
+		log.Fatal().Msg("PASSWORD_DIRECTORY=local needs JWT_SIGNING_SECRET: it issues Tokamak sessions")
+	}
+	verifier := application.NewLocalPasswordVerifier(store, tokenSvc)
+	passwordSvc := application.NewLocalPasswordAuthService(verifier, application.PasswordAuthConfig{
+		LoginEnabled: true,
+		Issuer:       localpassword.Issuer,
+	})
+	passwordSvc.SetSessionRevoker(store)
+	// No override source: password is the only way in, so a console switch
+	// that turned it off would lock every account out, the operator's too.
+	policy := application.NewSignInPolicy(nil,
+		application.SignInSwitches{Password: true},
+		application.SignInSwitches{Password: true},
+		0)
+	policy.SetReasons(map[string]string{
+		"email_code":  "This deployment checks passwords itself (PASSWORD_DIRECTORY=local) and sends no email.",
+		"self_signup": "Accounts are created by an operator on this deployment (PASSWORD_DIRECTORY=local).",
+	})
+	passwordSvc.SetSwitches(policy)
+	log.Info().Str("password_directory", "local").Msg("Tokamak sign-in methods: local email and password only")
+	return passwordSvc, nil, policy
 }
 
 func newPasswordAuthService(cfg Config, store *authpostgres.Store, dir *keycloakdir.Directory, sender *invitemail.Sender) *application.PasswordAuthService {

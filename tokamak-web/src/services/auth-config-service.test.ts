@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { identityProvidersOf, loginMethodsOf, mergeLoginMethods } from "./auth-config-service";
+import { billingEnabledOf, identityProvidersOf, loginMethodsOf, mergeLoginMethods } from "./auth-config-service";
 import { soleIdentityProvider } from "@/hooks/use-login-methods";
 
 describe("loginMethodsOf", () => {
@@ -70,5 +70,18 @@ describe("mergeLoginMethods", () => {
   it("keeps the Google-only page for a backend without the field, and ignores names it does not know", () => {
     expect(mergeLoginMethods(undefined, null)).toEqual(["google"]);
     expect(mergeLoginMethods(["google", "saml", "password"], off)).toEqual(["google"]);
+  });
+});
+
+describe("billingEnabledOf", () => {
+  it("treats an absent field as on: older backends always shipped billing", () => {
+    expect(billingEnabledOf(null)).toBe(true);
+    expect(billingEnabledOf(undefined)).toBe(true);
+    expect(billingEnabledOf({})).toBe(true);
+  });
+
+  it("is off only when the server says false (Tokamak Lite)", () => {
+    expect(billingEnabledOf({ billing_enabled: false })).toBe(false);
+    expect(billingEnabledOf({ billing_enabled: true })).toBe(true);
   });
 });

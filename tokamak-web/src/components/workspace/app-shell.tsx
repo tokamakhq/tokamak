@@ -14,6 +14,7 @@ import {
 import { OrganizationSwitcher } from "@/components/sidebar/organization-switcher";
 import { showOrganizationSwitcher } from "@/components/sidebar/organization-switcher-utils";
 import { SidebarAccessLoader } from "@/components/sidebar/sidebar-access-loader";
+import { useBillingEnabled } from "@/stores/deployment-store";
 import { ACCOUNT_APPLICATIONS_HREF, ACCOUNT_HREF, API_KEYS_HREF, breadcrumbsFor, visibleAccountSections, isNavActive, visibleSections } from "@/components/workspace/nav-model";
 import { useAuth } from "@/stores/auth-store";
 import { useOrgFeatures, useOrgFeaturesStore } from "@/stores/org-features-store";
@@ -55,7 +56,8 @@ export function AppShell({
   useEffect(() => {
     if (user && activeOrg?.id) void loadOrgFeatures(activeOrg.id);
   }, [user, activeOrg?.id, loadOrgFeatures]);
-  const sections = useMemo(() => visibleSections({ permissions, features: orgFeatures.features }), [permissions, orgFeatures.features]);
+  const billingEnabled = useBillingEnabled();
+  const sections = useMemo(() => visibleSections({ permissions, features: orgFeatures.features, billingEnabled }), [permissions, orgFeatures.features, billingEnabled]);
   // Destinations served outside the app (the docs site) open in a new tab
   // rather than through the router, from the rail and from ⌘K alike.
   const externalHrefs = useMemo(

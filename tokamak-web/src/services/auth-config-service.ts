@@ -16,6 +16,29 @@ export interface AuthConfig {
   login_methods?: LoginMethod[];
   /** Whether new accounts may sign themselves up (password form or emailed code). */
   self_signup?: boolean;
+  /**
+   * Whether this deployment ships the billing service. False on Tokamak Lite,
+   * where the gateway mounts no `/v1/billing/*`. Absent on older backends,
+   * which always shipped it, so absent reads as true (billingEnabledOf).
+   */
+  billing_enabled?: boolean;
+  /**
+   * Client-derived from GET /auth/password/capabilities: whether tokamak-auth
+   * can send password email (reset links, sign-up verification). False on a
+   * deployment without SMTP (Tokamak Lite); unknown reads as true, the
+   * historical behavior.
+   */
+  password_email?: boolean;
+}
+
+/**
+ * Whether the deployment serves billing. Only an explicit `false` turns it
+ * off: a backend that predates the field always had billing, and an unread
+ * config is not evidence that billing is gone. This is a deployment fact, not
+ * a permission: org.billing.* still decides who may see it.
+ */
+export function billingEnabledOf(cfg: Pick<AuthConfig, "billing_enabled"> | null | undefined): boolean {
+  return cfg?.billing_enabled !== false;
 }
 
 const KNOWN_LOGIN_METHODS: readonly LoginMethod[] = ["password", "email_code", "google", "microsoft"];
@@ -101,6 +124,25 @@ async function fetchSignInMethods(): Promise<SignInMethodsState | null> {
   }
 }
 
+/**
+ * Whether the password flow can send email. Null on any failure, which the
+ * caller treats as "unknown" and keeps the historical links.
+ */
+async function fetchPasswordEmail(): Promise<boolean | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTH_CONFIG_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${TOKAMAK_API_BASE_URL}auth/password/capabilities`, { signal: controller.signal });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { email?: unknown };
+    return typeof body.email === "boolean" ? body.email : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function getAuthConfig(): Promise<AuthConfig> {
   if (cached) return cached;
   if (inflight) return inflight;
@@ -111,6 +153,7 @@ export async function getAuthConfig(): Promise<AuthConfig> {
   const timer = setTimeout(() => controller.abort(), AUTH_CONFIG_TIMEOUT_MS);
 
   const signInPromise = fetchSignInMethods();
+  const passwordEmailPromise = fetchPasswordEmail();
   inflight = fetch(`${TOKAMAK_API_BASE_URL}v1/auth-config`, {
     signal: controller.signal,
   })
@@ -130,6 +173,7 @@ export async function getAuthConfig(): Promise<AuthConfig> {
       const signIn = await signInPromise;
       data.login_methods = mergeLoginMethods(data.login_methods, signIn);
       data.self_signup = signIn?.self_signup ?? false;
+      data.password_email = (await passwordEmailPromise) !== false;
       // Allow local dev to override the redirect URI from the env var
       const localRedirectUri = import.meta.env.VITE_OAUTH_REDIRECT_URI;
       if (localRedirectUri) {

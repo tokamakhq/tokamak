@@ -89,6 +89,8 @@ export interface NavItem {
   aliases?: string[];
   /** Served outside the app (the docs site): opens in a new tab, never routed. */
   external?: boolean;
+  /** Needs the deployment's billing service; hidden where it is absent (Tokamak Lite). */
+  billing?: boolean;
 }
 export interface NavSection { id: string; label: string; items: NavItem[] }
 
@@ -117,7 +119,7 @@ export const navSections: NavSection[] = [{
   // Workload efficiency and its run reports are reached from it.
   id: "organization", label: "Organization", items: [
     { id: "limits", title: "Budgets & limits", href: "/settings/usage", icon: Gauge, hint: "Applicable limits and remaining budget", keywords: ["budget", "limit", "quota", "policy"], aliases: ["/settings/usage", "/admin/organization/limits", "/settings/economics", "/settings/runs"] },
-    { id: "billing", title: "Billing & credits", href: BILLING_HREF, icon: CreditCard, hint: "Organization credit, payments and receipts", keywords: ["credit", "payment", "receipt", "top up", "card"], permissions: [PlatformPermissions.OrgBillingView] },
+    { id: "billing", title: "Billing & credits", href: BILLING_HREF, icon: CreditCard, hint: "Organization credit, payments and receipts", keywords: ["credit", "payment", "receipt", "top up", "card"], permissions: [PlatformPermissions.OrgBillingView], billing: true },
     // Every member of an organization that switched BYOK on may see which
     // models its keys serve; the page itself degrades to that read-only view
     // without org.providers.manage.
@@ -167,10 +169,13 @@ function featureOn(features: Readonly<Record<string, boolean>> | undefined, feat
   return !feature || features?.[feature] === true;
 }
 
-export function visibleSections({ permissions, features }: { permissions: ReadonlySet<string>; features?: Readonly<Record<string, boolean>> }): NavSection[] {
+// billingEnabled is the deployment's answer (auth-config `billing_enabled`),
+// and it only ever removes: the billing destination still needs
+// org.billing.view in the active organization. Unknown counts as on.
+export function visibleSections({ permissions, features, billingEnabled = true }: { permissions: ReadonlySet<string>; features?: Readonly<Record<string, boolean>>; billingEnabled?: boolean }): NavSection[] {
   return navSections.map((section) => ({
     ...section,
-    items: section.items.filter((item) => allowed(permissions, item.permissions) && featureOn(features, item.feature))
+    items: section.items.filter((item) => allowed(permissions, item.permissions) && featureOn(features, item.feature) && (billingEnabled || !item.billing))
       .map((item) => item.id === "limits" && permissions.has(PlatformPermissions.OrgUsageLimits)
         ? { ...item, href: "/admin/organization/limits", hint: "Set budgets and review effective limits" } : item),
   })).filter((section) => section.items.length > 0);

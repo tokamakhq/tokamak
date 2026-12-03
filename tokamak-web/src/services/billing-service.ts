@@ -1,4 +1,5 @@
 import { ApiError, fetchWithAuth } from "@/lib/api-client";
+import { billingKnownDisabled } from "@/stores/deployment-store";
 
 // The gateway-facing billing surface: the wallet read (plan §5 row B2) and the
 // deposit flow (B3). Everything here goes through the gateway, which routes
@@ -10,6 +11,23 @@ declare const TOKAMAK_CHECKOUT_ORIGINS: string;
 
 const API = TOKAMAK_API_BASE_URL;
 const BASE = `${API}v1/billing`;
+
+/**
+ * BillingUnavailableError: this deployment ships no billing service (Tokamak
+ * Lite advertises `billing_enabled: false`), so no request was sent. It is a
+ * deployment fact, not a customer credit refusal and not an outage.
+ */
+export class BillingUnavailableError extends Error {
+  constructor() {
+    super("Billing is not available on this deployment.");
+    this.name = "BillingUnavailableError";
+  }
+}
+
+/** Every billing request passes here first; the gateway would 404 anyway. */
+function assertBillingAvailable(): void {
+  if (billingKnownDisabled()) throw new BillingUnavailableError();
+}
 
 /**
  * BillingRefusalError carries the billing service's or core's refusal envelope
@@ -283,6 +301,7 @@ async function request<T>(
   orgId: number,
   init?: RequestInit,
 ): Promise<{ body: T; scope: BillingScopeAssertion }> {
+  assertBillingAvailable();
   const response = await fetchWithAuth(url, init ?? {});
 
   // The body is read ONCE, before any decision, because a stream can only be
@@ -434,6 +453,7 @@ export const billingService = {
 
   /** Authenticated, scoped HTML receipt; never send credentials to a supplied URL. */
   getReceipt: async (orgId: number, depositId: string): Promise<Blob> => {
+    assertBillingAvailable();
     const response = await fetchWithAuth(`${BASE}/deposits/${encodeURIComponent(depositId)}/receipt`, { headers: { Accept: "text/html" } });
     assertActingOrganization(response, orgId, response.status, true, null);
     if (!response.ok) throw refusalFrom(response.status, await response.json().catch(() => null));

@@ -5,7 +5,7 @@ import { Button, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader
 import { EmptyState, ErrorBanner, formatInt } from "@tokamak/analytics";
 
 import { useLoaded } from "@/components/people/people-data";
-import { EXPORT_FORMAT_LABEL, captureService, type CaptureExport, type CaptureExportDetail, type ExportState } from "@/services/capture-service";
+import { EXPORT_FORMAT_LABEL, captureService, downloadServedFile, isServedLink, type CaptureExport, type CaptureExportDetail, type ExportState } from "@/services/capture-service";
 import { CaptureGate } from "./capture-gate";
 import { anyActive, filterByScope, formatBytes, rangeWindow, scopeOf, shortDateTime, type ScopeFilter, type Tone } from "./capture-model";
 import { ExportDialog } from "./capture-export-dialog";
@@ -170,14 +170,49 @@ function ExportFiles({ id, prefix, load }: { id: string; prefix: string; load: (
             <span className="min-w-0 truncate font-mono text-xs">{f.name}</span>
             <span className="flex shrink-0 items-center gap-3">
               <span className="text-xs text-muted-foreground tabular-nums">{formatBytes(f.bytes)}</span>
-              <Button asChild variant="outline" size="xs">
-                <a href={f.url} target="_blank" rel="noreferrer noopener" download><Download className="size-3" aria-hidden />Download</a>
-              </Button>
+              {isServedLink(f.url) ? (
+                <ServedDownload url={f.url} name={f.name} />
+              ) : (
+                <Button asChild variant="outline" size="xs">
+                  <a href={f.url} target="_blank" rel="noreferrer noopener" download><Download className="size-3" aria-hidden />Download</a>
+                </Button>
+              )}
             </span>
           </li>
         ))}
       </ul>
-      <p className="text-xs text-muted-foreground">Links are presigned and expire; reopen the list for fresh ones.</p>
+      {files.some((f) => !isServedLink(f.url)) ? (
+        <p className="text-xs text-muted-foreground">Links are presigned and expire; reopen the list for fresh ones.</p>
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * A file the API serves itself (local capture storage): a plain link would
+ * not carry the session token, so the click fetches it and saves the blob.
+ */
+function ServedDownload({ url, name }: { url: string; name: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const onClick = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await downloadServedFile(url, name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}
+      <Button variant="outline" size="xs" onClick={() => void onClick()} disabled={busy}>
+        <Download className="size-3" aria-hidden />
+        {busy ? "Downloading…" : "Download"}
+      </Button>
+    </>
   );
 }

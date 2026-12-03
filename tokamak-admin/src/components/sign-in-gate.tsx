@@ -22,7 +22,7 @@ const PROVIDER_LABEL: Record<IdentityProvider, string> = {
 type SignInOptions =
   | { kind: "loading" }
   | { kind: "preview" }
-  | { kind: "methods"; methods: LoginMethod[] };
+  | { kind: "methods"; methods: LoginMethod[]; passwordEmail?: boolean };
 
 type Gate = "checking" | "anonymous" | "refused" | "admitted";
 
@@ -107,7 +107,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setOptions(cfg.auth_mode === "preview_local"
           ? { kind: "preview" }
-          : { kind: "methods", methods: loginMethodsOf(cfg) });
+          : { kind: "methods", methods: loginMethodsOf(cfg), passwordEmail: cfg.password_email !== false });
       })
       .catch(() => {
         if (!cancelled) setOptions({ kind: "methods", methods: ["google"] });
@@ -436,9 +436,13 @@ function SignInChoices({
               Email me a sign-in code
             </Button>
           )}
-          <p className="text-center text-xs text-muted-foreground">
-            Forgot your password? Reset it from the main application&apos;s sign-in page.
-          </p>
+          {/* Without password email (no SMTP, e.g. Tokamak Lite) there is no
+              self-service reset to point at; an administrator resets it. */}
+          {options.passwordEmail !== false && (
+            <p className="text-center text-xs text-muted-foreground">
+              Forgot your password? Reset it from the main application&apos;s sign-in page.
+            </p>
+          )}
         </form>
       )}
       {!passwordEnabled && codeEnabled && (

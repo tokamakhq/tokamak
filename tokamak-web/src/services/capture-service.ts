@@ -1,4 +1,4 @@
-import { fetchJsonWithAuth } from "@/lib/api-client";
+import { fetchJsonWithAuth, fetchWithAuth } from "@/lib/api-client";
 
 // Data capture, organization side: the active organization's capture
 // settings and destination, the captured records an administrator browses,
@@ -153,7 +153,10 @@ export type CaptureEnvelope = Record<string, unknown>;
 export interface CaptureDetail {
   record: CaptureRow;
   envelope: CaptureEnvelope;
-  /** Presigned, valid for 15 minutes. */
+  /**
+   * Presigned and valid for 15 minutes, or, when the deployment stores
+   * captures on local disk, a served API path (see isServedLink).
+   */
   raw_url: string;
 }
 
@@ -367,6 +370,52 @@ export function exportPreviewQuery(req: ExportRequest): string {
 }
 
 const seg = (s: string) => encodeURIComponent(s);
+
+/**
+ * True for a download link the API serves itself: a path relative to the API
+ * base ("v1/…"), returned when the deployment's capture store cannot presign
+ * (local disk). Such a link needs the bearer token, so it is fetched, never
+ * opened as a plain href. A presigned bucket URL is absolute.
+ */
+export function isServedLink(url: string | undefined | null): url is string {
+  return !!url && url.startsWith("v1/") && !url.includes("..") && !url.includes("\\");
+}
+
+/** The last path segment of a file name, for the saved file. */
+export function downloadName(name: string): string {
+  const base = name.split("/").filter(Boolean).pop();
+  return base || "download";
+}
+
+/** Fetches a served link with the caller's token. */
+export async function fetchServedFile(url: string): Promise<Blob> {
+  if (!isServedLink(url)) throw new Error("not a served capture link");
+  const res = await fetchWithAuth(`${TOKAMAK_API_BASE_URL}${url}`);
+  if (!res.ok) {
+    let message = `Download failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { error?: string; message?: string };
+      message = body.message || body.error || message;
+    } catch {
+      // not JSON: keep the status message
+    }
+    throw new Error(message);
+  }
+  return res.blob();
+}
+
+/** Fetches a served link with the caller's token and saves it as filename. */
+export async function downloadServedFile(url: string, filename: string): Promise<void> {
+  const blob = await fetchServedFile(url);
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = downloadName(filename);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
 
 async function data<T>(url: string, init?: { method: string; body?: unknown }): Promise<T> {
   const res = await fetchJsonWithAuth<{ data: T } | undefined>(url, init ? { method: init.method, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) } : undefined);

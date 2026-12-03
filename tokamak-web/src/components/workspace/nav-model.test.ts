@@ -62,6 +62,19 @@ describe("customer navigation authority", () => {
     expect(organization.find((i) => i.id === "limits")?.href).toBe("/admin/organization/limits");
     expect(organization.find((i) => i.id === "billing")?.href).toBe(BILLING_HREF);
   });
+  it("hides Billing & credits on a deployment without billing, and never shows it without the permission", () => {
+    const perms = new Set(["org.billing.view", "org.usage_limits.manage"]);
+    const billing = (billingEnabled?: boolean) =>
+      visibleSections({ permissions: perms, billingEnabled }).flatMap((s) => s.items).some((i) => i.id === "billing");
+    // Unknown (omitted) counts as on, so existing deployments are unchanged.
+    expect(billing()).toBe(true);
+    expect(billing(true)).toBe(true);
+    expect(billing(false)).toBe(false);
+    // The deployment flag only removes: it never stands in for org.billing.view.
+    expect(visibleSections({ permissions: new Set(["org.usage_limits.manage"]), billingEnabled: true }).flatMap((s) => s.items).some((i) => i.id === "billing")).toBe(false);
+    // Everything else in the Organization group is unaffected.
+    expect(visibleSections({ permissions: perms, billingEnabled: false }).find((s) => s.id === "organization")?.items.map((i) => i.id)).toEqual(["limits"]);
+  });
   it("retargets Budgets & limits from the caller's own limits to the organization's for a delegated administrator", () => {
     const delegated = group(["org.usage_limits.manage"], "organization");
     expect(delegated.some((i) => i.id === "billing")).toBe(false);

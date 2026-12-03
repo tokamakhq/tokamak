@@ -199,7 +199,7 @@ export function setupSteps(f: SetupFacts): SetupStep[] {
   steps.push({ key: "budget", title: "Know your budgets", detail: "See which limits apply to your requests.", done: (f.budgets ?? 0) > 0, to: "/settings/usage" });
   if (f.owner) {
     steps.push(
-      { key: "org-budget", title: "Set a budget", detail: "A limit on the organization or a team before the wallet decides.", done: (f.orgPolicies ?? 0) > 0, to: "/admin/organization/limits" },
+      { key: "org-budget", title: "Set a budget", detail: "A spending limit on the organization or a team.", done: (f.orgPolicies ?? 0) > 0, to: "/admin/organization/limits" },
       { key: "invite", title: "Invite teammates", detail: "Usage is attributed to people from their first request.", done: (f.members ?? 0) > 1, to: "/admin/organization/members" },
     );
   }

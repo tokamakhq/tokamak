@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, ExternalLink } from "lucide-react";
+import { ArrowRight, Download, ExternalLink } from "lucide-react";
 import {
   Button,
   Sheet,
@@ -17,7 +17,7 @@ import {
 import { ErrorBanner, formatCurrency, formatInt } from "@tokamak/analytics";
 
 import { useLoaded } from "@/components/people/people-data";
-import { captureService, type CaptureDetail, type CaptureRow } from "@/services/capture-service";
+import { captureService, downloadServedFile, isServedLink, type CaptureDetail, type CaptureRow } from "@/services/capture-service";
 import { buildConversation } from "./capture-conversation-model";
 import { ConversationView, ToolsView } from "./capture-conversation";
 import { dialectLabel, formatMs, personLabel, rowMarkers, shortDateTime, stopLabel } from "./capture-model";
@@ -76,7 +76,9 @@ function RecordHeader({ detail, onClose }: { detail: CaptureDetail; onClose: () 
         {rowMarkers(r).map((m) => <Pill key={m} tone="warning">{m}</Pill>)}
       </div>
       <div className="flex flex-wrap gap-2">
-        {detail.raw_url ? (
+        {isServedLink(detail.raw_url) ? (
+          <RawDownload url={detail.raw_url} name={`${r.execution_id}.json`} />
+        ) : detail.raw_url ? (
           <Button asChild variant="outline" size="xs">
             <a href={detail.raw_url} target="_blank" rel="noreferrer noopener">Open raw JSON <ExternalLink className="size-3" aria-hidden /></a>
           </Button>
@@ -143,7 +145,36 @@ function metadataRows(r: CaptureRow, envelope: Obj): { label: string; value: Rea
     },
     { label: "Routing", value: mono(`${text(routing.route) || "—"} · ${dialectLabel(text(routing.dialect))}${text(routing.credential_source) ? ` · ${text(routing.credential_source)}` : ""}`) },
     { label: "Capture", value: <>{r.capture_mode}{r.content_omitted ? " · content omitted" : ""}{r.truncated ? " · body truncated" : ""}</> },
-    { label: "Storage", value: mono(r.object_key ? `s3://${r.bucket ?? ""}/${r.object_key}` : r.storage_provider || "—") },
+    { label: "Storage", value: mono(r.object_key ? (r.bucket === "local" ? `local disk: ${r.object_key}` : `s3://${r.bucket ?? ""}/${r.object_key}`) : r.storage_provider || "—") },
     { label: "Redaction", value: <>{r.redactions === 1 ? "1 span redacted" : `${formatInt(r.redactions)} spans redacted`}{redaction.enabled === false ? " · redaction off" : text(redaction.version) ? ` · redactor ${text(redaction.version)}` : ""}</> },
   ];
+}
+
+/**
+ * The raw record when the API serves it itself (local capture storage): a
+ * plain link would not carry the session token, so the click fetches it and
+ * saves the JSON.
+ */
+function RawDownload({ url, name }: { url: string; name: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const onClick = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await downloadServedFile(url, name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button variant="outline" size="xs" onClick={() => void onClick()} disabled={busy}>
+        {busy ? "Downloading…" : "Download raw JSON"} <Download className="size-3" aria-hidden />
+      </Button>
+      {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}
+    </>
+  );
 }

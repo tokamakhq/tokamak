@@ -1,0 +1,59 @@
+# Tokamak Lite: one application container plus PostgreSQL.
+#
+#   TOKAMAK_LITE_ADMIN_EMAIL=you@example.com TOKAMAK_LITE_ADMIN_PASSWORD='a long password' \
+#     docker compose -f infra/docker/tokamak/compose.lite.yml up -d --build
+#
+# Customer app and API: http://localhost:8080   Platform console: http://localhost:8081
+#
+# The administrator is created on the first boot only; later boots leave the
+# account alone. Generated secrets live in the lite-data volume: back it up
+# with the database. Self-contained on purpose: it shares nothing with
+# compose.yml and starts no billing, Keycloak, Redis, S3 or monitoring.
+name: tokamak-lite
+
+services:
+  lite-db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${LITE_POSTGRES_USER:-tokamak}
+      POSTGRES_PASSWORD: ${LITE_POSTGRES_PASSWORD:-tokamak-lite-local}
+      POSTGRES_DB: ${LITE_POSTGRES_DB:-tokamak}
+    volumes:
+      - lite-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  tokamak-lite:
+    build:
+      context: ../../../
+      dockerfile: infra/docker/tokamak/lite.Dockerfile
+    image: ${TOKAMAK_LITE_IMAGE:-tokamak-lite:local}
+    restart: unless-stopped
+    depends_on:
+      lite-db:
+        condition: service_healthy
+    environment:
+      TOKAMAK_LITE_DATABASE_URL: postgres://${LITE_POSTGRES_USER:-tokamak}:${LITE_POSTGRES_PASSWORD:-tokamak-lite-local}@lite-db:5432/${LITE_POSTGRES_DB:-tokamak}?sslmode=disable
+      TOKAMAK_LITE_PUBLIC_URL: ${TOKAMAK_LITE_PUBLIC_URL:-http://localhost:8080}
+      TOKAMAK_LITE_ADMIN_PUBLIC_URL: ${TOKAMAK_LITE_ADMIN_PUBLIC_URL:-http://localhost:8081}
+      TOKAMAK_LITE_ADMIN_EMAIL: ${TOKAMAK_LITE_ADMIN_EMAIL:-}
+      TOKAMAK_LITE_ADMIN_PASSWORD: ${TOKAMAK_LITE_ADMIN_PASSWORD:-}
+      # Optional service settings pass straight through, for example insights
+      # summaries pointed at a model you have registered:
+      # TOKAMAK_CORE_INSIGHTS_SUMMARY_BASE_URL: http://127.0.0.1:18080/v1
+      # TOKAMAK_CORE_INSIGHTS_SUMMARY_API_KEY: sk_live_...
+      # TOKAMAK_CORE_INSIGHTS_SUMMARY_MODEL: provider/model
+    ports:
+      - "${TOKAMAK_LITE_WEB_BIND:-127.0.0.1}:${TOKAMAK_LITE_WEB_HOST_PORT:-8080}:8080"
+      - "${TOKAMAK_LITE_ADMIN_BIND:-127.0.0.1}:${TOKAMAK_LITE_ADMIN_HOST_PORT:-8081}:8081"
+    volumes:
+      - lite-data:/data
+    stop_grace_period: 45s
+
+volumes:
+  lite-db:
+  lite-data:

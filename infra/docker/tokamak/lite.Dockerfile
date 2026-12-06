@@ -13,7 +13,7 @@ ARG VERSION_TAG=dev
 # ─── Go: the three services, the local-user command and the launcher ──────────
 # Builder pinned like the per-service images; keep it equal to the toolchain
 # line of the module go.mod files.
-FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS go
+FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS go
 ARG VERSION_TAG
 ENV GOWORK=off CGO_ENABLED=0 GOOS=linux
 WORKDIR /src/services
@@ -33,7 +33,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.
     (cd lite && go build -o /out/tokamak-lite ./cmd/tokamak-lite)
 
 # ─── Node: dependencies for the customer app, the console and the docs ───────
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS deps
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS deps
 RUN corepack enable
 WORKDIR /repo
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./

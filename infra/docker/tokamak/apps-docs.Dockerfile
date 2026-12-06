@@ -3,7 +3,7 @@
 # Serves the standalone Next.js + Fumadocs docs app at /docs.
 
 # ─── deps: resolve workspace dependencies with pnpm ────────────────────────────
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS deps
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS deps
 
 # Enable corepack so the pinned pnpm version (package.json#packageManager) is used.
 RUN corepack enable
@@ -26,7 +26,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokamak/docs... --ignore-scripts
 
 # ─── build: produce the Next.js standalone output ─────────────────────────────
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS build
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 
 RUN corepack enable
 WORKDIR /repo
@@ -44,7 +44,7 @@ ENV BUILD_MODE=standalone
 RUN pnpm --filter @tokamak/docs run build
 
 # ─── runner: run the traced standalone server ─────────────────────────────────
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runner
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production

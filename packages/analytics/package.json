@@ -41,12 +41,12 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "jsdom": "^31.0.1",
-    "lucide-react": "^1.81.0",
+    "lucide-react": "^1.83.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "recharts": "^2.15.4",
     "typescript": "catalog:",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   }
 }

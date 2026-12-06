@@ -9,7 +9,7 @@ FROM alpine:3.23 AS docs-proxy
 RUN mkdir /out
 COPY tokamak-web/nginx-docs-proxy.conf /docs.conf
 
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS docs-static
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS docs-static
 RUN corepack enable
 WORKDIR /repo
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
@@ -28,7 +28,7 @@ COPY tokamak-web/nginx-docs-static.conf /docs.conf
 FROM docs-${DOCS_MODE} AS docs
 
 # ─── deps: resolve workspace dependencies with pnpm ────────────────────────────
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS deps
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS deps
 
 # Enable corepack so the pinned pnpm version (package.json#packageManager) is used.
 RUN corepack enable
@@ -61,7 +61,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokamak/web...
 
 # ─── build: produce the Vite static output ────────────────────────────────────
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS build
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 
 RUN corepack enable
 WORKDIR /repo

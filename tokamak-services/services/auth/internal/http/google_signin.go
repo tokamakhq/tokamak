@@ -78,8 +78,10 @@ func (g *googleSignIn) setFlow(c *gin.Context, flow googleFlow) error {
 }
 
 func setGoogleCookie(c *gin.Context, value string, maxAge int) {
-	http.SetCookie(c.Writer, &http.Cookie{Name: googleFlowCookie, Value: value, MaxAge: maxAge,
-		Path: "/auth/google", HttpOnly: true, Secure: cookiePolicy(c).Secure(), SameSite: http.SameSiteLaxMode})
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124: HttpOnly, SameSite and the request-derived Secure policy are all set
+		Name: googleFlowCookie, Value: value, MaxAge: maxAge,
+		Path: "/auth/google", HttpOnly: true, Secure: cookiePolicy(c).Secure(), SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (g *googleSignIn) readFlow(c *gin.Context, purpose string) (googleFlow, bool) {

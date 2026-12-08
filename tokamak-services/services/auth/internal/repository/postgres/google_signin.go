@@ -11,7 +11,7 @@ import (
 
 var (
 	ErrGoogleLinkRequired = errors.New("existing account must link Google with its password")
-	ErrGoogleAccount      = errors.New("Google identity cannot use this account")
+	ErrGoogleAccount      = errors.New("google identity cannot use this account")
 )
 
 // GoogleUser never rebinds a users row by email. A stable Google subject can

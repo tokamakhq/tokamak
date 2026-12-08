@@ -273,7 +273,9 @@ function RootLayout() {
         previousOrganizationId: organizationState.organizationsLoaded ? organizationState.activeOrganizationId : undefined,
         // The list fetched just above is the "before" state; re-reading it
         // first would only repeat the same request.
-        ...(organizationState.organizationsLoaded && organizationState.lastError === null ? { knownOrganizations: organizationState.organizations } : {}),
+        ...(organizationState.organizationsLoaded && organizationState.lastError === null
+          ? { knownOrganizations: organizationState.organizations, workspaceOnly: organizationState.workspaceOnly }
+          : {}),
       });
       if (!current()) return;
       rememberBootstrap(accessIdentity, accessToken);

@@ -24,16 +24,16 @@ const signInSettingsAudience = "tokamak-auth"
 //
 // Enforcement does not depend on either: the sign-in services consult the
 // same policy on every request, so a hidden form is not a bypass.
-func handleSignInSettingsRoutes(c *gin.Context, policy *application.SignInPolicy, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService) bool {
+func handleSignInSettingsRoutes(c *gin.Context, policy *application.SignInPolicy, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService, googleDirect bool) bool {
 	path := c.Request.URL.Path
 	if (path == "/auth/signin-methods" || path == "/api/auth/signin-methods") && c.Request.Method == http.MethodGet {
 		eff := policy.Effective(c.Request.Context())
 		c.Header("Cache-Control", "no-store")
-		c.JSON(http.StatusOK, gin.H{
-			"password":    eff.Password,
-			"email_code":  eff.EmailCode,
-			"self_signup": eff.SelfSignup,
-		})
+		body := gin.H{"password": eff.Password, "email_code": eff.EmailCode, "self_signup": eff.SelfSignup}
+		if googleDirect {
+			body["google_direct"] = true
+		}
+		c.JSON(http.StatusOK, body)
 		return true
 	}
 	if _, ok := trimAuthPrefix(path, "/internal/signin-settings"); !ok {

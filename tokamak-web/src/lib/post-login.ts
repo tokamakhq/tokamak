@@ -1,4 +1,4 @@
-import type { LoginBootstrap, UserOrganization } from "@/services/organization-service";
+import type { LoginBootstrap, OrganizationList, UserOrganization } from "@/services/organization-service";
 
 declare const TOKAMAK_API_BASE_URL: string;
 
@@ -28,6 +28,7 @@ interface BootstrapOptions {
    * the caller already holds them; saves re-reading the same list first.
    */
   knownOrganizations?: UserOrganization[];
+  workspaceOnly?: boolean;
 }
 
 export function bootstrapWarning(accessToken: string): string | null {
@@ -139,6 +140,13 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
   const headers = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
   let beforeOrganizationId: number | null = null;
   let onboardingExcluded = false;
+  let workspaceOnly = options.workspaceOnly === true;
+
+  async function readMemberships(response: Response): Promise<UserOrganization[]> {
+    const result = await response.json() as OrganizationList;
+    workspaceOnly = result.workspace_only === true;
+    return result.data;
+  }
 
   async function memberships(requestSignal = signal): Promise<UserOrganization[]> {
     const response = await fetch(`${TOKAMAK_API_BASE_URL}v1/me/organizations`, { headers, signal: organizationRequestSignal(requestSignal) });
@@ -146,7 +154,7 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
       await throwIfSSORefused(response);
       throw new SetupError(`Your organizations could not be verified (${response.status}). Please try again.`);
     }
-    return (await response.json() as { data: UserOrganization[] }).data;
+    return readMemberships(response);
   }
 
   async function select(organizationId: number, requestSignal = signal) {
@@ -187,6 +195,9 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
     options.signal?.throwIfAborted();
     const recoverySignal = AbortSignal.any([AbortSignal.timeout(5000), ...(options.signal ? [options.signal] : [])]);
     const organizations = await memberships(recoverySignal);
+    if (workspaceOnly && organizations.length === 0 && !isSafeInviteDestination(options.returnTo)) {
+      throw new SetupError("Your account needs an active workspace membership. Contact your administrator or retry account setup.");
+    }
     if (allowEmpty || organizations.length || isSafeInviteDestination(options.returnTo)) return finish(organizations, warning, recoverySignal);
     throw new SetupError(warning);
   }
@@ -195,7 +206,7 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
   if (!before) {
     const beforeResponse = await fetch(`${TOKAMAK_API_BASE_URL}v1/me/organizations`, { headers, signal: organizationRequestSignal(signal) });
     if (beforeResponse.ok) {
-      before = (await beforeResponse.json() as { data: UserOrganization[] }).data;
+      before = await readMemberships(beforeResponse);
     } else if (beforeResponse.status === 403) {
       // A restricted account is a 403 the setup below explains; a single
       // sign-on refusal is final and says why.
@@ -207,7 +218,7 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
   let beforeSelected = false;
   if (before) {
     beforeOrganizationId = effectiveOrganizationId(before);
-    if (beforeOrganizationId !== null && (!before.some((organization) => organization.is_personal) || !before.some((organization) => organization.active))) {
+    if (!workspaceOnly && beforeOrganizationId !== null && (!before.some((organization) => organization.is_personal) || !before.some((organization) => organization.active))) {
       await select(beforeOrganizationId);
       beforeSelected = true;
     }
@@ -227,10 +238,20 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
         }
         const bootstrap = await response.json() as LoginBootstrap;
         onboardingExcluded = bootstrap.onboarding_eligible === false;
-        if (bootstrap.onboarding_eligible === true && !bootstrap.personal_org) {
+        if (!workspaceOnly && bootstrap.onboarding_eligible === true && !bootstrap.personal_org) {
           return recover("Personal account setup is unavailable. Please retry account setup.");
         }
         personal = bootstrap.onboarding_eligible === false ? undefined : bootstrap.personal_org;
+      }
+      if (workspaceOnly) {
+        const organizations = await memberships();
+        if (organizations.length || isSafeInviteDestination(options.returnTo)) return finish(organizations);
+        // Domain enrollment can become visible asynchronously in auth's mirror.
+        if (onboardingExcluded || attempt === 6) {
+          throw new SetupError("Your account needs an active workspace membership. Contact your administrator or retry account setup.");
+        }
+        await waitForPoll(1500, options.signal);
+        continue;
       }
       if (!personal) {
         options.signal?.throwIfAborted();

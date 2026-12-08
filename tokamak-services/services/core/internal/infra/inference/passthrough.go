@@ -412,7 +412,14 @@ func (ip *InferenceProvider) ForwardPassthrough(
 		}
 	}
 
-	target := strings.TrimRight(selectedURL, "/") + "/" + strings.TrimLeft(req.Path, "/")
+	base := strings.TrimRight(selectedURL, "/")
+	path := "/" + strings.TrimLeft(req.Path, "/")
+	// DeepSeek serves the Anthropic dialect under a separate versioned prefix.
+	if (base == "https://api.deepseek.com/v1" || base == "https://api.deepseek.com") &&
+		(path == "/messages" || path == "/messages/count_tokens") {
+		base = "https://api.deepseek.com/anthropic/v1"
+	}
+	target := base + path
 
 	cred := req.Credential
 	if cred == nil {

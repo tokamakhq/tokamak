@@ -17,7 +17,7 @@ services:
       # The actual values are baked into the JS bundle at build time
       NGINX_PORT: 3001
     ports:
-      - "${WEB_PORT:-3001}:3001"
+      - "${TOKAMAK_PUBLISH_PREFIX:-}${WEB_PORT:-3001}:3001"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3001/health"]
       interval: 30s

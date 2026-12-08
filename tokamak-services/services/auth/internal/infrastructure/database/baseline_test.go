@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -111,14 +112,16 @@ func TestFreshInstall(t *testing.T) {
 		// Everything else starts empty.
 		"users": 0, "organizations": 0, "memberships": 0, "api_keys": 0,
 		"rbac_assignments": 0, "rbac_scope_role_grants": 0, "rbac_role_hierarchy": 0,
-		"identity_events": 0,
+		"identity_events":     0,
+		"google_signin_links": 0,
 	} {
 		if got := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.`+table); got != want {
 			t.Errorf("%s rows = %d, want %d", table, got, want)
 		}
 	}
-	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations ORDER BY version`); len(got) != 2 || got[0] != baselineUp || got[1] != localCredentialsUp {
-		t.Errorf("schema_migrations = %v, want [%s %s]", got, baselineUp, localCredentialsUp)
+	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp}
+	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations ORDER BY version`); !slices.Equal(got, wantVersions) {
+		t.Errorf("schema_migrations = %v, want %v", got, wantVersions)
 	}
 	// The team-derivation cutoff and the binding watermark are stamped at
 	// install time, so keys minted after this point are never read as legacy.
@@ -130,8 +133,8 @@ func TestFreshInstall(t *testing.T) {
 	if err := applySQLMigrations(context.Background(), db, schema); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
-	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.schema_migrations`); n != 2 {
-		t.Errorf("schema_migrations rows after rerun = %d, want 2", n)
+	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.schema_migrations`); n != int64(len(wantVersions)) {
+		t.Errorf("schema_migrations rows after rerun = %d, want %d", n, len(wantVersions))
 	}
 	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.rbac_permission_catalog`); n != 28 {
 		t.Errorf("rerun changed the permission catalog: %d", n)
@@ -144,6 +147,9 @@ func TestFreshInstall(t *testing.T) {
 func TestBaselineDown(t *testing.T) {
 	db, schema, q := openMigrationTestDB(t)
 	// Forward migrations come down first, newest first.
+	if err := applyMigrationFile(t, db, q, googleLinksDown); err != nil {
+		t.Fatalf("apply 000003 down: %v", err)
+	}
 	if err := applyMigrationFile(t, db, q, localCredentialsDown); err != nil {
 		t.Fatalf("apply 000002 down: %v", err)
 	}

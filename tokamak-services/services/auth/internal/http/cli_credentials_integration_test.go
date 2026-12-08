@@ -61,10 +61,10 @@ func TestOrganizationApprovalAndCLIKeyProvenanceOverHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := func(path, bearer, body string) (int, map[string]any) {
+	request := func(method, path, bearer, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
@@ -75,6 +75,9 @@ func TestOrganizationApprovalAndCLIKeyProvenanceOverHTTP(t *testing.T) {
 			t.Fatalf("%s invalid JSON status=%d", path, rec.Code)
 		}
 		return rec.Code, result
+	}
+	call := func(path, bearer, body string) (int, map[string]any) {
+		return request(http.MethodPost, path, bearer, body)
 	}
 	code, session := call("/auth/cli/sessions", "", fmt.Sprintf(`{"code_challenge":%q,"installation_id":"11111111-1111-4111-8111-111111111111","client_name":"server-one"}`, testCLIChallenge()))
 	if code != 201 {
@@ -112,5 +115,61 @@ func TestOrganizationApprovalAndCLIKeyProvenanceOverHTTP(t *testing.T) {
 	code, manual := call("/auth/api-keys", token, fmt.Sprintf(`{"name":"spoof","organization_id":%d,"source":"cli","is_system":true}`, one))
 	if code != 201 || manual["source"] != "manual" || manual["is_system"] == true {
 		t.Fatalf("public caller controlled key provenance, status=%d source=%v", code, manual["source"])
+	}
+
+	if _, err := db.Exec(`UPDATE organizations SET is_personal = true WHERE id = $1`, one); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE users SET active_organization_id = $1 WHERE id = $2`, one, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE memberships SET role_name = 'member' WHERE organization_id = $1 AND user_id = $2`, two, user); err != nil {
+		t.Fatal(err)
+	}
+	cfg.WorkspaceOrganization = "org_0000000000000001"
+	if _, err := NewRouter(ctx, cfg); err == nil {
+		t.Fatal("a Personal workspace was accepted as the deployment workspace")
+	}
+	cfg.WorkspaceOrganization = "org_0000000000000002"
+	router, err = NewRouter(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, list := request(http.MethodGet, "/v1/me/organizations", token, "")
+	if code != 200 || list["workspace_only"] != true {
+		t.Fatalf("restricted workspace list status=%d", code)
+	}
+	orgs := list["data"].([]any)
+	if len(orgs) != 1 || orgs[0].(map[string]any)["id"] != float64(two) ||
+		orgs[0].(map[string]any)["role"] != "member" || orgs[0].(map[string]any)["active"] != true {
+		t.Fatal("workspace list did not select the only allowed organization")
+	}
+	if code, _ := request(http.MethodPut, "/v1/me/active-organization", token, fmt.Sprintf(`{"organization_id":%d}`, one)); code != 403 {
+		t.Fatalf("Personal workspace switch status=%d", code)
+	}
+	code, decision := call("/api/auth/authorize", token, fmt.Sprintf(`{"service":"core","method":"GET","path":"/v1/test","scope":{"kind":"org","id":%d}}`, one))
+	if code != 200 || decision["allowed"] != false {
+		t.Fatalf("out-of-workspace authorization status=%d", code)
+	}
+	code, identity := request(http.MethodGet, "/api/auth/identity", token, "")
+	if code != 200 || identity["organization_id"] != float64(two) || identity["billing_subject_id"] != cfg.WorkspaceOrganization {
+		t.Fatalf("existing member session did not resolve to the workspace, status=%d", code)
+	}
+	if code, _ := request(http.MethodGet, "/api/auth/identity", manual["key"].(string), ""); code != 401 {
+		t.Fatalf("existing Personal key status=%d", code)
+	}
+	code, session = call("/auth/cli/sessions", "", fmt.Sprintf(`{"code_challenge":%q,"installation_id":"44444444-4444-4444-8444-444444444444","client_name":"workspace-test"}`, testCLIChallenge()))
+	if code != 201 {
+		t.Fatalf("restricted CLI session status=%d", code)
+	}
+	if code, _ = call("/auth/cli/sessions/approve", token, approval(one)); code != 403 {
+		t.Fatalf("Personal CLI approval status=%d", code)
+	}
+	if code, _ = call("/auth/cli/sessions/approve", token, approval(0)); code != 200 {
+		t.Fatalf("default workspace CLI approval status=%d", code)
+	}
+	code, claim = call("/auth/cli/sessions/token", "", fmt.Sprintf(`{"session_id":%q,"code_verifier":%q}`, session["session_id"], testCLIVerifier))
+	if code != 200 || claim["api_key"].(map[string]any)["organization_id"] != float64(two) {
+		t.Fatalf("workspace CLI key claim status=%d", code)
 	}
 }

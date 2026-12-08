@@ -17,8 +17,8 @@ func TestRunMigrationsOnPinnedSession(t *testing.T) {
 	if err := RunMigrationsOn(ctx, conn, schema); err != nil {
 		t.Fatalf("migrate on session: %v", err)
 	}
-	if got := mustInt(t, db, quoted, `SELECT count(*) FROM {{S}}.schema_migrations`); got != 2 {
-		t.Fatalf("schema_migrations rows = %d, want 2", got)
+	if got := mustInt(t, db, quoted, `SELECT count(*) FROM {{S}}.schema_migrations`); got != 3 {
+		t.Fatalf("schema_migrations rows = %d, want 3", got)
 	}
 	if got := tableCount(t, db, schema); got != allMigrationTables {
 		t.Fatalf("tables = %d, want %d", got, allMigrationTables)

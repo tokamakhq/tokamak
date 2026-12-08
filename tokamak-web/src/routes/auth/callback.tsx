@@ -1,9 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@tokamak/ui";
 import { useAuth } from "@/stores/auth-store";
 import {
   retrieveOAuthState,
   exchangeCodeForTokens,
+  exchangeGoogleCode,
+  linkGoogleAccount,
+  GoogleLinkError,
   isAllowedExternalRedirect,
 } from "@/lib/oauth";
 import { bootstrapLogin, SSOLoginRefused } from "@/lib/post-login";
@@ -19,7 +23,38 @@ function OAuthCallbackPage() {
   const navigate = useNavigate();
   const loginWithOAuth = useAuth((state) => state.loginWithOAuth);
   const [error, setError] = useState<string | null>(null);
+  const [link, setLink] = useState<{ email: string; redirectUrl?: string } | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
   const processingRef = useRef(false);
+
+  const finish = useCallback(async (tokens: OAuthTokenResponse, redirectUrl?: string) => {
+    let bootstrapDestination = redirectUrl;
+    try {
+      bootstrapDestination = localStorage.getItem("auth-redirect") || bootstrapDestination;
+    } catch { /* ignore */ }
+    await bootstrapLogin(tokens.access_token, { returnTo: bootstrapDestination });
+    loginWithOAuth(tokens);
+
+    if (redirectUrl && isAllowedExternalRedirect(redirectUrl)) {
+      const target = new URL(redirectUrl);
+      target.searchParams.set("token", btoa(`Bearer ${tokens.access_token}`));
+      window.location.href = target.toString();
+      return;
+    }
+
+    let finalRedirect = "/";
+    try {
+      const savedRedirect = localStorage.getItem("auth-redirect");
+      if (savedRedirect && savedRedirect.startsWith("/")) {
+        finalRedirect = savedRedirect;
+        localStorage.removeItem("auth-redirect");
+      } else if (redirectUrl && redirectUrl.startsWith("/")) {
+        finalRedirect = redirectUrl;
+      }
+    } catch { /* ignore */ }
+    await navigate({ to: finalRedirect });
+  }, [loginWithOAuth, navigate]);
 
   useEffect(() => {
     if (processingRef.current) return;
@@ -52,42 +87,16 @@ function OAuthCallbackPage() {
           );
         }
 
-        // Exchange authorization code for tokens with Keycloak
-        const tokens = await exchangeCodeForTokens(
-          code,
-          oauthData.codeVerifier,
-        );
-
-        let bootstrapDestination = oauthData.redirectUrl;
-        try {
-          bootstrapDestination = localStorage.getItem("auth-redirect") || bootstrapDestination;
-        } catch { /* ignore */ }
-        await bootstrapLogin(tokens.access_token, { returnTo: bootstrapDestination });
-        loginWithOAuth(tokens);
-
-        // Handle redirect
-        if (oauthData.redirectUrl && isAllowedExternalRedirect(oauthData.redirectUrl)) {
-          const bearerToken = `Bearer ${tokens.access_token}`;
-          const encodedToken = btoa(bearerToken);
-          const target = new URL(oauthData.redirectUrl);
-          target.searchParams.set("token", encodedToken);
-          window.location.href = target.toString();
-          return;
-        }
-
-        // Check for saved redirect from auth expiry, then OAuth state redirect, then fallback
-        let finalRedirect = "/";
-        try {
-          const savedRedirect = localStorage.getItem("auth-redirect");
-          if (savedRedirect && savedRedirect.startsWith("/")) {
-            finalRedirect = savedRedirect;
-            localStorage.removeItem("auth-redirect");
-          } else if (oauthData.redirectUrl && oauthData.redirectUrl.startsWith("/")) {
-            finalRedirect = oauthData.redirectUrl;
+        if (oauthData.directGoogle) {
+          const result = await exchangeGoogleCode(code, state, oauthData.codeVerifier);
+          if ("linkEmail" in result) {
+            setLink({ email: result.linkEmail, redirectUrl: oauthData.redirectUrl });
+            return;
           }
-        } catch { /* ignore */ }
-
-        await navigate({ to: finalRedirect });
+          await finish(result.tokens, oauthData.redirectUrl);
+        } else {
+          await finish(await exchangeCodeForTokens(code, oauthData.codeVerifier), oauthData.redirectUrl);
+        }
       } catch (err) {
         // Provider, fetch and bootstrap errors can contain credentials. Never
         // render or log their raw messages, even after the URL has been
@@ -101,7 +110,51 @@ function OAuthCallbackPage() {
     };
 
     handleCallback();
-  }, [loginWithOAuth, navigate]);
+  }, [finish, navigate]);
+
+  async function submitLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!link || linking) return;
+    const form = event.currentTarget;
+    const password = new FormData(form).get("password");
+    if (typeof password !== "string" || !password) return;
+    form.reset();
+    setLinkError(null);
+    setLinking(true);
+    try {
+      const tokens = await linkGoogleAccount(password);
+      try {
+        await finish(tokens, link.redirectUrl);
+      } catch (err) {
+        setError(err instanceof SSOLoginRefused ? err.message : "Sign-in could not finish. Return to sign-in and try again.");
+        void navigate({ to: "/" });
+      }
+      setLink(null);
+    } catch (err) {
+      setLinkError(err instanceof GoogleLinkError ? err.message : "Google sign-in could not finish. Please try again.");
+    } finally {
+      setLinking(false);
+    }
+  }
+
+  if (link) {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-background px-6">
+        <form className="w-full max-w-sm space-y-4" onSubmit={submitLink}>
+          <h1 className="text-lg font-semibold">Link your Google account</h1>
+          <p className="text-sm text-muted-foreground">Enter your existing Tokamak password for {link.email}.</p>
+          <input type="hidden" name="username" autoComplete="username" value={link.email} />
+          <label className="block text-sm">
+            Password
+            <input className="mt-1 w-full rounded-md border bg-background px-3 py-2" name="password" type="password" autoComplete="current-password" required />
+          </label>
+          {linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
+          <Button type="submit" className="w-full" disabled={linking}>{linking ? "Linking…" : "Link and sign in"}</Button>
+          <a className="block text-center text-sm underline" href="/">Return to sign-in</a>
+        </form>
+      </div>
+    );
+  }
 
   if (error) {
     return (

@@ -19,6 +19,9 @@
     API to sign in to (e.g., http://localhost:8080); the default is the CLI's
     built-in local stack
 
+.PARAMETER NoPathUpdate
+    Install without changing the Windows user PATH.
+
 .EXAMPLE
     iwr -useb https://raw.githubusercontent.com/tokamakhq/tokamak/main/tokamak-web/public/install.ps1 | iex
 
@@ -37,7 +40,8 @@ param(
     [string]$ReleasesUrl,
 
     [Parameter(Mandatory = $false)]
-    [string]$ApiUrl
+    [string]$ApiUrl = "", # TOKAMAK_INSTALLER_DEFAULT_API_URL
+    [switch]$NoPathUpdate
 )
 
 # Ensure TLS 1.2
@@ -327,7 +331,9 @@ function Main {
     $cliName = "tokamak"
     $configDirName = ".tokamak"
     $label = ""
-    switch -Regex ($env:TOKAMAK_BAND) {
+    $defaultBand = "" # TOKAMAK_INSTALLER_DEFAULT_BAND
+    $band = if ($env:TOKAMAK_BAND) { $env:TOKAMAK_BAND } else { $defaultBand }
+    switch -Regex ($band) {
         '^(dev|development)$' { $cliName = "tokamak-dev"; $configDirName = ".tokamak-dev"; $label = " (development)" }
         '^(stag|staging|stg)$' { $cliName = "tokamak-stag"; $configDirName = ".tokamak-stag"; $label = " (staging)" }
     }
@@ -437,7 +443,7 @@ function Main {
 
     # Add to user PATH if needed
     $currentPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-    if (-not $currentPath -or $currentPath -notlike "*$binDir*") {
+    if (-not $NoPathUpdate -and (-not $currentPath -or $currentPath -notlike "*$binDir*")) {
         if ($currentPath) {
             [Environment]::SetEnvironmentVariable("PATH", "$binDir;$currentPath", "User")
         }

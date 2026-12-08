@@ -7,8 +7,8 @@
 **The AI router with the token economics built in.** One endpoint in front of every model provider, and every token metered, priced, attributed, capped and reported.
 
 Point an OpenAI or Anthropic SDK (or a coding agent) at Tokamak and route to any configured model, with SSE
-streaming, per-key auth, RBAC, prepaid credits, cost computation, usage limits and budgets, guardrails, data
-capture and full observability. Self-host with Docker Compose.
+streaming, per-key auth, RBAC, usage limits and budgets, guardrails, data capture, prepaid credits and full
+observability. Self-host as **Tokamak Lite** (one container + PostgreSQL) or the **Full stack** with Docker Compose.
 
 [![Source](https://img.shields.io/badge/source-tokamakhq%2Ftokamak-8B5CF6?style=flat-square&logo=github)](https://github.com/tokamakhq/tokamak)
 [![Docs](https://img.shields.io/badge/docs-in%20this%20repo-8B5CF6?style=flat-square)](./tokamak-docs/content/docs)
@@ -16,7 +16,7 @@ capture and full observability. Self-host with Docker Compose.
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](./docs/deployment.md)
 
-[What it does](#what-it-does) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Repository layout](#repository-layout) · [Documentation](#documentation) · [Contributing](#contributing)
+[Features](#features) · [Full vs Lite](#full-vs-lite) · [Sign-in & access flows](#sign-in--access-flows) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Repository layout](#repository-layout) · [Documentation](#documentation) · [Contributing](#contributing)
 
 </div>
 
@@ -32,34 +32,56 @@ limit you set. It owns the five things you would otherwise rebuild per provider:
 | | |
 |---|---|
 | 🔀 **Route** | Resolve `model` against a database-backed catalog and dispatch to the right provider, with upstream credentials encrypted at rest. `model: tokamak/auto` picks a tier and candidate per request. |
-| 🗣️ **Forward** | Three provider-native API dialects, forwarded byte-for-byte except for the upstream model substitution and the stream-usage metering option. |
-| 🔐 **Authorize** | API keys, OIDC/Keycloak JWTs and self-signed JWTs, under a three-scope RBAC model (`platform` → `org` → `team`) owned by a single service. |
+| 🗣️ **Forward** | Three provider-native API dialects, forwarded byte-for-byte except for upstream model substitution, the stream-usage metering option and optional guardrail mask/cloak edits. |
+| 🔐 **Authorize** | API keys (`sk_*`), local passwords, direct Google Workspace sign-in, OIDC/Keycloak JWTs and self-signed JWTs, under a three-scope RBAC model (`platform` → `org` → `team`) owned by a single service. |
 | 📊 **Meter** | Token counts per call, scanned out of the forwarded streams and ingested over OTLP, priced, rolled up and enforced against usage limits and budgets. |
-| 💳 **Charge** | Prepaid wallets, deposits, cards, auto top-up, receipts, credit authorizations, refunds/disputes and an append-only ledger. Availability depends on deployment configuration. |
+| 💳 **Charge** | Prepaid wallets, deposits, saved cards, auto top-up, receipts, credit authorizations, refunds/disputes and an append-only ledger (Full stack, configuration-dependent). |
 
-### Why teams run it
+---
 
-Three groups of people get something different out of the same router. Everything below is a switch on the
-organization; the features marked *off by default* are enabled per organization by a platform admin.
+## Features
 
-| For | You get | Where it lives |
-|---|---|---|
-| **Leaders: how the company works with AI** | Adoption at a glance: active members, sessions, hours, prompts, metered cost and cache hit rate. Optional AI-written summaries of sessions (the prompts are not kept), working-hours heat maps, and who is working on what, by team and member. *Insights are off by default.* | Customer app: Analytics, People. [Insights data model](tokamak-services/docs/reference/insights-data-model.md) |
-| **Finance: spend you can see, cap and attribute** | Cost by team, member, API key, agent, tag and model. Spend limits per organization, team, member and agent in fixed or rolling windows that stop requests at the limit, with budget webhooks. A monthly usage report generated for you on the 1st as HTML or CSV (a usage report, not an invoice). | Customer app: Budgets & limits, Settings, Reports. [Usage budgets](tokamak-services/docs/architecture/usage-budgets.md), [usage reports](tokamak-services/docs/reference/usage-reports.md) |
-| **Security and infrastructure: policy, privacy, retention** | Guardrails that flag, mask, cloak or block secrets, personal data and prompt injection before a request leaves. Data capture of full requests and responses into the platform bucket or your own S3-compatible bucket, with secrets redacted first, a retention window, audit-logged purge, member opt-out and a per-agent ceiling. Your own provider keys, encrypted at rest and write-only. *Guardrails, data capture and bring your own key are off by default.* | Customer app: Settings. [Guardrails](tokamak-services/docs/reference/guardrails.md), [data capture](tokamak-services/docs/reference/data-capture.md), [bring your own key](tokamak-services/docs/reference/byok.md) |
-| **Everyone: one router for every model** | Every configured provider and model behind one endpoint and one catalog, with usage broken down by workload, tag, model, provider, API key and member. | Platform console: Providers, Models. The three dialects below |
-| **Teams that train on their own data** | Captured conversations (messages, tool calls, reasoning) are searchable and exportable as training data, from your own storage. | [Data capture](tokamak-services/docs/reference/data-capture.md) |
+Everything below is configurable at the platform or organization level; features marked *off by default* are enabled per organization by a platform administrator.
+
+- **Multi-dialect model routing**
+  - Wire-frozen OpenAI Chat Completions (`POST /v1/chat/completions`), Anthropic Messages (`POST /v1/messages`) and OpenAI Responses (`POST /v1/responses`), streaming and non-streaming.
+  - Automatic DeepSeek Anthropic-dialect routing: configuring `https://api.deepseek.com/v1` forwards Anthropic Messages requests to `https://api.deepseek.com/anthropic/v1/messages` while keeping OpenAI requests on `/v1`.
+  - `model: tokamak/auto` candidate routing filtered through access policies.
+  - Standalone Tokamak web tools (`POST /v1/web_search`, `POST /v1/web_fetch`) backed by configured search providers (Serper, Exa, DeepSeek), billed per successful call ([reference](tokamak-services/docs/reference/web-search.md)).
+  - **Claude Pool** server-side pooled credentials (clients never receive pooled secrets) and **Bring Your Own Key (BYOK)** (*off by default*, write-only encrypted provider keys metered at the org's internal price and never charged — [reference](tokamak-services/docs/reference/byok.md)).
+- **Authentication, RBAC & workspace governance**
+  - Three-scope RBAC (`platform` → `org` → `team`) with nested teams and org-bound API keys (`sk_*`).
+  - Multiple sign-in flows: local email/password (Argon2id with lockout), **direct Google Workspace sign-in** with password-verified account linking, Keycloak/OIDC SSO, emailed one-time codes (Full) and browser-approved CLI sign-in (`tokamak auth`).
+  - **Single-workspace access mode** (`TOKAMAK_AUTH_WORKSPACE_ORGANIZATION` / `TOKAMAK_CORE_WORKSPACE_ORGANIZATION`): lock customer workspace selection and CLI approval to one shared organization, disable self-serve workspace creation and refuse keys bound to other organizations.
+  - Verified-domain enrollment and operator-managed invitations.
+- **Metering, budgets & usage reports**
+  - Real-time token metering and cost breakdown by organization, team, member, API key, agent, request tag (`X-Tokamak-Tag`), model and provider.
+  - Usage limits and budgets at `platform`, `organization`, `team`, `user` and `agent` scopes (plus per-agent tag budgets) in fixed or rolling windows with budget webhooks ([usage budgets](tokamak-services/docs/architecture/usage-budgets.md)).
+  - Monthly usage reports generated on the 1st as HTML or CSV ([usage reports](tokamak-services/docs/reference/usage-reports.md)).
+- **Insights & adoption analytics** (*off by default*)
+  - Active members, sessions, hours, prompts, metered cost, cache hit rate, working-hours heat maps and team/member activity breakdowns ([insights data model](tokamak-services/docs/reference/insights-data-model.md)).
+  - Optional AI-written session summaries (prompts are not retained).
+- **Guardrails & data capture** (*off by default*)
+  - **Guardrails** that flag, mask, cloak or block secrets, personal data and prompt injection before a request leaves; policy is selected strictly by API key and bound organization ([guardrails](tokamak-services/docs/reference/guardrails.md)).
+  - **Data capture** of full requests and responses (messages, tool calls, reasoning) into S3-compatible storage (Full) or local `/data` volume (Lite), with secret redaction, retention windows, audit-logged purge, member opt-out, per-agent ceiling and training-data export ([data capture](tokamak-services/docs/reference/data-capture.md)).
+- **Prepaid billing** *(Full stack, configuration-dependent)*
+  - Prepaid wallets, deposits, saved cards, auto top-up, receipts, credit authorizations, operator refunds, dispute holds and an append-only ledger ([customer billing](tokamak-services/docs/reference/customer-billing.md)).
+- **Coding-agent CLI & self-hosted distribution**
+  - Rust `tokamak` CLI for `tokamak auth`, `tokamak launch` (Claude Code verified; Codex, OpenCode, Pi), `tokamak usage` and local plan/worker/checkpoint orchestration (`tokamak orchestrate`).
+  - Self-hosted CLI installers (`/install.sh`, `/install.ps1`) and checksummed release assets (`/cli/`), layerable onto Lite via [`lite-cli-assets.Dockerfile`](./infra/docker/tokamak/lite-cli-assets.Dockerfile).
+- **Observability** *(Full stack)*
+  - OpenTelemetry traces, Prometheus metrics, Grafana dashboards, Jaeger and Pyroscope.
 
 ### Three dialects, one catalog
 
 | Endpoint | Dialect | Notes |
 |---|---|---|
 | `POST /v1/chat/completions` | OpenAI Chat Completions | Streaming and non-streaming |
-| `POST /v1/messages` | Anthropic Messages | Anthropic's server tools (`web_search`, `web_fetch`) travel with the rest of the body, untouched |
+| `POST /v1/messages` | Anthropic Messages | Anthropic's server tools (`web_search`, `web_fetch`) travel with the rest of the body, untouched; DeepSeek endpoints route automatically to `/anthropic/v1/messages` |
 | `POST /v1/responses` | OpenAI Responses | Forwarded to the provider that speaks it natively; tool calls return to the **client**, there is no server-side tool loop |
-| `POST /v1/web_search`, `POST /v1/web_fetch` | Tokamak web tools | One call to a web search provider set up on the console (Serper, Exa, DeepSeek); Tokamak's own request shape, billed per successful call ([reference](tokamak-services/docs/reference/web-search.md)) |
+| `POST /v1/web_search`, `POST /v1/web_fetch` | Tokamak web tools | One call to a configured search provider (Serper, Exa, DeepSeek), billed per successful call ([reference](tokamak-services/docs/reference/web-search.md)) |
 
-These three route families are **wire-frozen**: path, method, accepted auth shapes, request/response
+The three inference route families are **wire-frozen**: path, method, accepted auth shapes, request/response
 shape and SSE event names are immutable, and CI fails if a handler drops the marker.
 
 ### Who uses it
@@ -68,19 +90,95 @@ shape and SSE event names are immutable, and CI fails if a handler drops the mar
 |---|---|---|
 | Account holder / developer | Sign in, pick an organization, create API keys, launch coding tools, inspect own usage | Customer app (`tokamak-web`) and the `tokamak` CLI |
 | Organization owner / admin | Manage members, teams, invitations, settings, budgets and, when enabled, the organization's own provider keys | Customer app: People, Budgets & limits, Providers, Settings |
-| Billing administrator | View credit and spend, buy credit, manage cards and auto top-up | Customer app: Billing & credits |
-| Platform operator | Organizations, account directory, providers, model catalog, pricing, Claude Pool, bring your own key, traffic limits, runtime settings, platform analytics | Platform console (`tokamak-admin`) |
-| Billing operator | Reconcile payments, replay events, issue refunds, manage dispute holds and activation | Platform console, through core's authenticated relay |
+| Billing administrator *(Full)* | View credit and spend, buy credit, manage cards and auto top-up | Customer app: Billing & credits |
+| Platform operator | Organizations, account directory, providers, model catalog, pricing, Claude Pool, BYOK, traffic limits, runtime settings, platform analytics | Platform console (`tokamak-admin`) |
+| Billing operator *(Full)* | Reconcile payments, replay events, issue refunds, manage dispute holds and activation | Platform console, through core's authenticated relay |
 
 Platform standing does not grant authority inside an organization. Personal and shared organizations
-use the same billing system. Some surfaces are placeholders or configuration-dependent; the
+use the same billing machinery. Some surfaces are placeholders or configuration-dependent; the
 verified scope, page map and business rules are in [ARCHITECT.md](./ARCHITECT.md). Customer-facing
 guides start at the [introduction](tokamak-docs/content/docs/getting-started/introduction.mdx) and
 [quick start](tokamak-docs/content/docs/getting-started/quick-start.mdx), published under `/docs` on your deployment.
 
 ---
 
+## Full vs Lite
+
+Tokamak ships in two deployment modes from the same codebase: **Tokamak Lite** for lightweight self-hosting, internal company relays and usage tracking, and **Tokamak Full** for multi-service production deployments with prepaid billing and external identity providers.
+
+| Capability | Tokamak Lite | Tokamak Full |
+|---|---|---|
+| **Runtime footprint** | **1 application container + PostgreSQL** (`tokamak-lite` supervises gateway, core, auth and serves web + admin + docs) | **4 Go services** (`gateway`, `core`, `auth`, `billing`) + web/admin/docs + PostgreSQL + Redis (+ optional Keycloak, S3, observability stack) |
+| **Managed PostgreSQL** | Supported (unprivileged schema-owning roles; no superuser parameter `SET` grants required) | Supported |
+| **Sign-in methods** | Local email & password (Argon2id) + optional **Direct Google Workspace sign-in** | Keycloak / OIDC SSO, emailed one-time codes, password login, optional Direct Google Workspace sign-in, dev-only preview mode |
+| **Single-workspace mode** | Supported (`TOKAMAK_AUTH_WORKSPACE_ORGANIZATION` + `TOKAMAK_CORE_WORKSPACE_ORGANIZATION`) | Supported |
+| **Routing, RBAC, Budgets, Insights, Guardrails, BYOK, Claude Pool** | Included | Included |
+| **Data capture storage** | Local `/data` volume (`TOKAMAK_CORE_CAPTURE_LOCAL_STORAGE_PATH`, single instance) | S3-compatible bucket (platform or org-owned) |
+| **Prepaid billing** | Off (`TOKAMAK_BILLING_MODE=DISABLED`; usage is still metered and costed) | Optional / configuration-dependent (`tokamak-billing`) |
+| **Default local ports** | Customer app & API `:8080`, Admin console `:8081` (loopback-bound) | Gateway `:8080`, Web `:3001`, Admin `:3003`, Docs `:3000` |
+| **Compose file** | [`infra/docker/tokamak/compose.lite.yml`](./infra/docker/tokamak/compose.lite.yml) | Root `Makefile` / [`infra/docker/tokamak/`](./infra/docker/tokamak) |
+
+See [docs/deployment.md](./docs/deployment.md) for the complete operational reference for both modes.
+
+---
+
+## Sign-in & access flows
+
+Tokamak Auth advertises active sign-in methods via `GET /auth/signin-methods` and enforces them on every request:
+
+| Flow | Where | How it works |
+|---|---|---|
+| **Local email & password** | Lite | `TOKAMAK_AUTH_PASSWORD_DIRECTORY=local`. Passwords are stored as Argon2id hashes in `tokamak_auth.local_credentials` with a 10-failure / 15-minute lockout. First platform owner is bootstrapped once from `TOKAMAK_LITE_ADMIN_EMAIL` / `TOKAMAK_LITE_ADMIN_PASSWORD`; operators add or reset users via `tokamak-lite user set-password`. No self-signup or SMTP required. |
+| **Direct Google Workspace sign-in** | Lite & Full | Set `TOKAMAK_AUTH_GOOGLE_CLIENT_ID`, `TOKAMAK_AUTH_GOOGLE_CLIENT_SECRET` and `TOKAMAK_AUTH_GOOGLE_WORKSPACE_DOMAIN`. Both web and admin apps run a PKCE flow through `/auth/google/{start,token,link}` and issue Tokamak sessions. **First-time linking:** if a Workspace user already has a local Tokamak account, they confirm their existing Tokamak password once to link the Google identity while keeping their user ID, roles and memberships. |
+| **Keycloak / OIDC & email code** | Full | Standard OIDC authorization code + PKCE via Keycloak (or configured IdP), optional emailed one-time code sign-in and optional self-service signup. |
+| **CLI browser authorization** | Lite & Full | `tokamak auth` starts a PKCE session (`/auth/cli/sessions`), opens `/cli/authorize` in the browser for explicit organization approval, and exchanges the code for an org-bound API key. |
+| **Single-workspace access** | Lite & Full | Setting `TOKAMAK_AUTH_WORKSPACE_ORGANIZATION` and `TOKAMAK_CORE_WORKSPACE_ORGANIZATION` to an active shared org's public ID locks workspace switching and CLI approval to that org, hides org creation and rejects keys bound to other orgs. |
+| **Local dev preview** | Full (dev only) | `PREVIEW_AUTH_MODE=local` signs in as `dev@tokamak.local` (platform admin) with no IdP. Never enable on a deployment. |
+
+---
+
 ## Quickstart
+
+### Option A: Tokamak Lite (one container + PostgreSQL)
+
+**Prerequisites:** Docker Engine 24+ with the Compose plugin. No Redis, Keycloak, S3 or Node/Go toolchain required.
+
+1. Set the three database passwords and the initial administrator credentials, then build and start Lite:
+
+```bash
+git clone https://github.com/tokamakhq/tokamak.git && cd tokamak
+IFS= read -rs -p 'PostgreSQL superuser password: ' LITE_POSTGRES_SUPERUSER_PASSWORD; echo
+IFS= read -rs -p 'Auth database password: ' LITE_POSTGRES_AUTH_PASSWORD; echo
+IFS= read -rs -p 'Core database password: ' LITE_POSTGRES_CORE_PASSWORD; echo
+IFS= read -rs -p 'Administrator password: ' TOKAMAK_LITE_ADMIN_PASSWORD; echo
+export LITE_POSTGRES_SUPERUSER_PASSWORD LITE_POSTGRES_AUTH_PASSWORD LITE_POSTGRES_CORE_PASSWORD TOKAMAK_LITE_ADMIN_PASSWORD
+TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
+  docker compose -f infra/docker/tokamak/compose.lite.yml up -d --build
+```
+
+2. Once the logs show `ready`, open the **Customer app & API** at `http://localhost:8080` and the **Admin console** at `http://localhost:8081`, then drop the bootstrap password from the container config:
+
+```bash
+unset TOKAMAK_LITE_ADMIN_PASSWORD
+TOKAMAK_LITE_ADMIN_EMAIL=you@example.com \
+  docker compose -f infra/docker/tokamak/compose.lite.yml up -d --force-recreate tokamak-lite
+```
+
+3. **Add users** (or reset passwords) with `tokamak-lite user set-password`:
+
+```bash
+IFS= read -rs -p 'New password: ' TOKAMAK_LOCAL_USER_PASSWORD; echo
+printf '%s\n' "$TOKAMAK_LOCAL_USER_PASSWORD" | \
+  docker compose -f infra/docker/tokamak/compose.lite.yml exec -T tokamak-lite \
+  tokamak-lite user set-password --email person@example.com --create
+unset TOKAMAK_LOCAL_USER_PASSWORD
+```
+
+4. *(Optional)* Enable **Direct Google Workspace sign-in** by passing `TOKAMAK_AUTH_GOOGLE_CLIENT_ID`, `TOKAMAK_AUTH_GOOGLE_CLIENT_SECRET` and `TOKAMAK_AUTH_GOOGLE_WORKSPACE_DOMAIN` to `tokamak-lite` (see [docs/deployment.md#direct-google-workspace-sign-in](docs/deployment.md#direct-google-workspace-sign-in)), and/or lock to one shared org with `TOKAMAK_AUTH_WORKSPACE_ORGANIZATION` + `TOKAMAK_CORE_WORKSPACE_ORGANIZATION` (see [docs/deployment.md#single-workspace-access](docs/deployment.md#single-workspace-access)).
+
+---
+
+### Option B: Tokamak Full (local dev stack)
 
 **Prerequisites:** Docker Engine 24+ with the Compose plugin, `make`, Python 3.10+, ~8 GB RAM. Node and pnpm are
 only needed for frontend development.
@@ -135,7 +233,9 @@ the rules are in [docs/onboarding.md](docs/onboarding.md#moving-a-port).
 
 </details>
 
-Call a model ID returned by `GET /v1/models` with the key onboarding saved to `.tokamak-onboard/credentials.env`:
+### Make your first request
+
+Call a model ID returned by `GET /v1/models` with an API key (for Full onboarding, saved in `.tokamak-onboard/credentials.env`; for Lite, created in the customer app or via `tokamak auth`):
 
 ```bash
 set -a; . .tokamak-onboard/credentials.env; set +a
@@ -144,8 +244,7 @@ curl -N "$TOKAMAK_BASE_URL/v1/chat/completions" \
   -d '{"model":"YOUR_EXPOSED_MODEL_ID","messages":[{"role":"user","content":"Hello!"}],"max_tokens":256,"stream":true}'
 ```
 
-Or point a coding agent at it (the env pair replaces `tokamak auth`; step by step, with the model mapping and
-troubleshooting, in [docs/launch-claude-local.md](docs/launch-claude-local.md)):
+Or point a coding agent at it (step by step, with model mapping and troubleshooting, in [docs/launch-claude-local.md](docs/launch-claude-local.md)):
 
 ```bash
 set -a; . .tokamak-onboard/credentials.env; set +a
@@ -174,8 +273,15 @@ Run `make help` for the root targets, or `make -C <dir> help` per area.
 
 ### Where things listen
 
-The base Compose configuration publishes only the gateway among the four API services. Core, auth
-and billing stay private; the billing-development override publishes billing for testing. Compose services are profile-gated: set `COMPOSE_PROFILES` (for example `api,web,admin`) or nothing starts.
+**Tokamak Lite** (`infra/docker/tokamak/compose.lite.yml`, loopback-bound by default):
+
+| Surface | Address | Host-published |
+|---|---|:---:|
+| Customer app, docs & API gateway | `http://localhost:8080` | ✅ |
+| Admin console | `http://localhost:8081` | ✅ |
+| Internal `gateway` / `core` / `auth` | container loopback only (`:18080`, `:18090`, `:18092`) | ❌ |
+
+**Tokamak Full** (base Compose configuration publishes only the gateway among the four API services; set `COMPOSE_PROFILES`, e.g. `api,web,admin`, and optionally `TOKAMAK_PUBLISH_PREFIX=127.0.0.1:`):
 
 | Service | Address | Host-published |
 |---|---|:---:|
@@ -191,7 +297,7 @@ and billing stay private; the billing-development override publishes billing for
 
 ## Architecture
 
-Four Go binaries. The gateway is the public API ingress; it passes credentials to `tokamak-auth`
+Four Go binaries (plus the `tokamak-lite` single-container supervisor). The gateway is the public API ingress; it passes credentials to `tokamak-auth`
 for identity resolution and authorization, mints a short-lived Ed25519 delegation JWT,
 **strips the caller credential before forwarding to core**, and proxies to the selected service.
 
@@ -207,27 +313,28 @@ for identity resolution and authorization, mints a short-lived Ed25519 delegatio
           60s TTL, Ed25519     ▼           ▼           ▼
         ┌──────────────────────┐  ┌────────────────┐  ┌───────────────────┐
         │ tokamak-core   :8090 │  │ tokamak-auth   │  │ tokamak-billing   │
-        │ handlers · DB · jobs │─▶│         :8092  │  │            :8093  │
+        │ handlers · DB · jobs │─▶│         :8092  │  │  :8093 (Full)     │
         │                      │  │ identity       │  │ credits · ledger  │
         │                      │  │ THE RBAC store │  │ authorizations    │
         └──────────────────────┘  └────────────────┘  └───────────────────┘
              llm_api schema        tokamak_auth schema   tokamak_billing schema
                     │
                     ▼
-      upstream providers (OpenAI-compatible, Anthropic, …)
+      upstream providers (OpenAI-compatible, Anthropic, DeepSeek, …)
 ```
 
 Core's customer-facing inbound authentication is that delegation JWT, verified against the gateway's
-published JWKS. Core calls billing's internal admission/settlement API directly with a service
-credential and synchronizes organization lifecycle through durable work. Inside core, Clean
-Architecture is enforced at the import level: depguard fences and shell lints run on every `make -C tokamak-services lint`.
+published JWKS. In Full mode, core calls billing's internal admission/settlement API directly with a service
+credential and synchronizes organization lifecycle through durable work. In Lite mode, `tokamak-lite` runs
+gateway, core and auth in one container with billing disabled and serves the built web, docs and admin apps.
+Inside core, Clean Architecture is enforced at the import level: depguard fences and shell lints run on every `make -C tokamak-services lint`.
 
 Business and system map: [ARCHITECT.md](./ARCHITECT.md). Backend deep-dive:
 [`tokamak-services/docs/architecture/overview.md`](./tokamak-services/docs/architecture/overview.md).
 
-**Tech stack.** Backend: Go 1.26, Gin, PostgreSQL 18, Redis, GORM, Wire, Zerolog, OpenTelemetry, Pyroscope.
+**Tech stack.** Backend: Go 1.26, Gin, PostgreSQL 18, Redis (Full), GORM, Wire, Zerolog, OpenTelemetry, Pyroscope.
 Frontend: React 19, TypeScript, Vite, TanStack Router, Zustand, Tailwind CSS 4, shadcn/ui.
-Docs: Next.js + Fumadocs. CLI: Rust. Auth: Keycloak OIDC (RS256, optional), self-signed JWT (HS256), API keys (`sk_*`).
+Docs: Next.js + Fumadocs. CLI: Rust. Auth: local Argon2id passwords, Direct Google Workspace OIDC, Keycloak OIDC (RS256, optional), self-signed JWT (HS256), API keys (`sk_*`).
 Infra: Docker Compose, Prometheus, Grafana, Jaeger, Pyroscope.
 
 ---
@@ -239,7 +346,7 @@ Rust projects use their own module and dependency files.
 
 | Path | What it is | Toolchain |
 |---|---|---|
-| [`tokamak-services/`](./tokamak-services) | Go backend: `gateway`, `core`, `auth`, `billing` (+ shared `contract`, build-time `tools`) | Go 1.26 |
+| [`tokamak-services/`](./tokamak-services) | Go backend: `gateway`, `core`, `auth`, `billing`, `lite` (+ shared `contract`, build-time `tools`) | Go 1.26 |
 | [`tokamak-web/`](./tokamak-web) | React 19 + Vite customer web app (`@tokamak/web`) | pnpm |
 | [`tokamak-admin/`](./tokamak-admin) | React 19 + Vite platform console (`@tokamak/admin`) | pnpm |
 | [`tokamak-docs/`](./tokamak-docs) | Public docs site, Next.js + Fumadocs (`@tokamak/docs`), served under `/docs` | pnpm |
@@ -247,14 +354,13 @@ Rust projects use their own module and dependency files.
 | [`packages/ui/`](./packages/ui) | `@tokamak/ui` design system: brand tokens + React primitives (source of truth for tokens) | pnpm |
 | [`packages/analytics/`](./packages/analytics) | `@tokamak/analytics` shared usage-analytics UI and authenticated data sources | pnpm |
 | [`qa/`](./qa) | Playwright end-to-end suites run against a local or deployed stack | pnpm |
-| [`infra/docker/`](./infra/docker) | Compose fragments + service Dockerfiles | Docker |
+| [`infra/docker/`](./infra/docker) | Compose fragments (`compose.lite.yml`, Full stack fragments) + service Dockerfiles | Docker |
 | [`tools/`](./tools) | `design-system` guard | Node |
-| [`docs/`](./docs) | Maintainer documentation: deployment guide and cross-project plans | Markdown |
+| [`docs/`](./docs) | Maintainer documentation: deployment guide, onboarding and cross-project plans | Markdown |
 
 **Workspace boundaries.** [`pnpm-workspace.yaml`](./pnpm-workspace.yaml) covers `tokamak-web`,
 `tokamak-admin`, `tokamak-docs`, `packages/*` and `qa`. `tokamak-cli` (Rust) and `tokamak-services`
 (Go, one `go.mod` per service module) sit outside it and own their own lockfiles.
-
 
 ---
 
@@ -265,7 +371,7 @@ Rust projects use their own module and dependency files.
 | [`ARCHITECT.md`](./ARCHITECT.md) | Business actors, customer and platform pages, inference, billing, analytics and verified implementation limits |
 | [`INDEX.md`](./INDEX.md) | Business task → UI entry, backend handler and persistence |
 | [`AGENTS.md`](./AGENTS.md) | Repository-wide working rules for people and coding agents, plus where each kind of document lives |
-| [`docs/`](./docs/README.md) | [Deployment guide](./docs/deployment.md), [setup walkthrough with screenshots and video](./docs/setup-walkthrough.md) and cross-project plans |
+| [`docs/`](./docs/README.md) | [Deployment guide (Full & Lite)](./docs/deployment.md), [setup walkthrough with screenshots and video](./docs/setup-walkthrough.md) and cross-project plans |
 | [`tokamak-services/docs/README.md`](./tokamak-services/docs/README.md) | Task-oriented backend index: *"how do I do X?"* |
 | [`tokamak-services/AGENTS.md`](./tokamak-services/AGENTS.md) | The backend contract for coding agents: R1–R12, non-negotiable |
 | [`tokamak-cli/README.md`](./tokamak-cli/README.md) | CLI reference; [launch reference](./tokamak-cli/docs/launch-command.md) for each coding client |

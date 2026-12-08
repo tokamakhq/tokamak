@@ -49,13 +49,14 @@ var (
 const DefaultRebindIssuers = "jan_legacy,https://github.com,pending://*,https://auth-stag.example.com/realms/acme,https://auth-dev.example.com/realms/tokamak"
 
 type StoreConfig struct {
-	DSN              string
-	Schema           string
-	JWTSecret        string
-	JWTIssuer        string
-	JWTAudience      string
-	RequireIssuer    bool
-	EncryptionSecret string
+	WorkspaceOrganization string
+	DSN                   string
+	Schema                string
+	JWTSecret             string
+	JWTIssuer             string
+	JWTAudience           string
+	RequireIssuer         bool
+	EncryptionSecret      string
 	// APIKeyLastUsedInterval debounces api_keys.last_used_at: an accepted key
 	// is stamped at most once per interval (apikey_last_used.go). Zero writes
 	// on every validation.
@@ -63,6 +64,7 @@ type StoreConfig struct {
 }
 
 type Store struct {
+	workspaceOrgID   int64
 	db               *sql.DB
 	jwtSecret        string
 	jwtIssuer        string
@@ -269,7 +271,19 @@ func OpenStore(ctx context.Context, cfg StoreConfig) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("ping auth store: %w", err)
 	}
+	var workspaceOrgID int64
+	if cfg.WorkspaceOrganization != "" {
+		err := db.QueryRowContext(ctx, `
+SELECT id FROM organizations
+WHERE public_id = $1 AND deleted_at IS NULL AND archived_at IS NULL AND NOT is_personal`,
+			cfg.WorkspaceOrganization).Scan(&workspaceOrgID)
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("resolve configured workspace organization: %w", err)
+		}
+	}
 	return &Store{
+		workspaceOrgID:   workspaceOrgID,
 		db:               db,
 		jwtSecret:        strings.TrimSpace(cfg.JWTSecret),
 		jwtIssuer:        strings.TrimSpace(cfg.JWTIssuer),
@@ -279,6 +293,13 @@ func OpenStore(ctx context.Context, cfg StoreConfig) (*Store, error) {
 		lastUsedInterval: cfg.APIKeyLastUsedInterval,
 		lastUsed:         newLastUsedDebouncer(lastUsedMaxKeys),
 	}, nil
+}
+
+func (s *Store) WorkspaceOrganizationID() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.workspaceOrgID
 }
 
 func (s *Store) Close() error {
@@ -298,18 +319,19 @@ func (s *Store) ListUserOrganizations(ctx context.Context, userID int64) ([]iden
 	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT o.id, o.public_id, COALESCE(o.slug, ''), o.name, m.role_name,
-       (o.id = COALESCE(u.active_organization_id, 0)) AS active,
+       (o.id = COALESCE(NULLIF($2::bigint, 0), u.active_organization_id, 0)) AS active,
        o.is_personal
 FROM memberships m
 JOIN organizations o ON o.id = m.organization_id
 JOIN users u ON u.id = m.user_id
 WHERE m.user_id = $1
+  AND ($2::bigint = 0 OR o.id = $2)
   AND m.status = 'active'
   AND m.deleted_at IS NULL
   AND o.deleted_at IS NULL
   AND o.archived_at IS NULL
   AND u.deleted_at IS NULL
-ORDER BY o.name, o.id`, userID)
+ORDER BY o.name, o.id`, userID, s.workspaceOrgID)
 	if err != nil {
 		return nil, fmt.Errorf("list user organizations: %w", err)
 	}
@@ -345,6 +367,9 @@ ORDER BY o.name, o.id`, userID)
 func (s *Store) SetActiveOrganization(ctx context.Context, userID, orgID int64) error {
 	if s == nil {
 		return ErrNoCredential
+	}
+	if s.workspaceOrgID != 0 && orgID != s.workspaceOrgID {
+		return ErrNotOrgMember
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -392,7 +417,7 @@ func (s *Store) IsOrgMember(ctx context.Context, userID, orgID int64) (bool, err
 	if s == nil {
 		return false, ErrNoCredential
 	}
-	if userID <= 0 || orgID <= 0 {
+	if userID <= 0 || orgID <= 0 || (s.workspaceOrgID != 0 && orgID != s.workspaceOrgID) {
 		return false, nil
 	}
 	var exists bool
@@ -402,7 +427,7 @@ SELECT EXISTS (
   JOIN organizations o ON o.id = m.organization_id
   WHERE m.user_id = $1 AND m.organization_id = $2
     AND m.status = 'active' AND m.deleted_at IS NULL
-    AND o.archived_at IS NULL
+    AND o.archived_at IS NULL AND o.deleted_at IS NULL
 )`, userID, orgID).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check organization membership: %w", err)
@@ -1275,7 +1300,29 @@ func (s *Store) IdentityFromBearer(ctx context.Context, rawToken string) (Identi
 	}
 	identity.AuthMethod = "jwt"
 	identity.RBACVersion = maxInt64(identity.RBACVersion, claimInt64(claims, "tokamak.rbac_version"))
-	return identity, true, nil
+	return s.restrictSessionWorkspace(ctx, identity)
+}
+
+// Keep account-level access available for verified-domain enrollment while
+// assigning a workspace and billing subject only to active members.
+func (s *Store) restrictSessionWorkspace(ctx context.Context, out Identity) (Identity, bool, error) {
+	if s.workspaceOrgID == 0 {
+		return out, true, nil
+	}
+	userID, err := strconv.ParseInt(out.ID, 10, 64)
+	if err != nil {
+		return Identity{}, false, fmt.Errorf("resolve workspace session user: %w", err)
+	}
+	subject, err := s.sessionBillingSubject(ctx, userID, s.workspaceOrgID)
+	if err != nil {
+		return Identity{}, false, err
+	}
+	out.OrganizationID = 0
+	out.BillingSubjectID = subject
+	if subject != "" {
+		out.OrganizationID = s.workspaceOrgID
+	}
+	return out, true, nil
 }
 
 // identityFromOIDCBearer validates an RS256 OIDC token, ensures the subject
@@ -1293,7 +1340,7 @@ func (s *Store) identityFromOIDCBearer(ctx context.Context, rawToken string) (Id
 	if err != nil {
 		return Identity{}, false, err
 	}
-	return out, true, nil
+	return s.restrictSessionWorkspace(ctx, out)
 }
 
 // IdentityFromOIDCClaims resolves validated realm claims to a live account:
@@ -1469,6 +1516,7 @@ JOIN users u ON u.id = COALESCE(k.user_id, sa.principal_user_id)
 LEFT JOIN organizations bo ON bo.id = k.organization_id
 LEFT JOIN org_provisioning_intents pi ON pi.id = k.provisioning_intent_id
 WHERE k.hash = $1
+  AND ($2::bigint = 0 OR (bo.id = $2 AND bo.archived_at IS NULL AND bo.deleted_at IS NULL))
   AND k.revoked_at IS NULL
   -- Reversible disable (migration 000014) is refused with exactly the same
   -- shape as revoked/expired: no row -> ErrIdentityNotFound. Because the
@@ -1487,7 +1535,7 @@ WHERE k.hash = $1
   AND NOT EXISTS (SELECT 1 FROM memberships dm
     WHERE dm.organization_id = k.organization_id AND dm.user_id = k.user_id
       AND dm.disabled_at IS NOT NULL)
-LIMIT 1`, hash)
+LIMIT 1`, hash, s.workspaceOrgID)
 	var out Identity
 	var intentID, intentState string
 	var defaultTeamAllowed bool
@@ -1587,6 +1635,8 @@ JOIN rbac_role_grants g ON g.role_id = c.role_id
 JOIN rbac_permission_catalog p ON p.id = g.permission_id
 WHERE a.principal_kind = 'user'
   AND a.principal_id = $1
+  AND ($2::bigint = 0 OR a.scope_kind NOT IN ('org', 'team')
+       OR CASE WHEN a.scope_kind = 'org' THEN a.scope_id ELSE a.organization_id END = $2)
   AND (a.expires_at IS NULL OR a.expires_at > now())
   -- A membership disabled in an org is no membership there: its
   -- org-scope grants and the team-scope grants under it resolve nothing,
@@ -1608,12 +1658,14 @@ WHERE (srg.expires_at IS NULL OR srg.expires_at > now())
       SELECT 1 FROM rbac_assignments a2
       WHERE a2.principal_kind = 'user'
         AND a2.principal_id = $1
+        AND ($2::bigint = 0 OR a2.scope_kind NOT IN ('org', 'team')
+             OR CASE WHEN a2.scope_kind = 'org' THEN a2.scope_id ELSE a2.organization_id END = $2)
         AND a2.scope_kind = srg.scope_kind
         AND a2.scope_id = srg.scope_id
         AND (a2.expires_at IS NULL OR a2.expires_at > now())
         AND `+notUnderDisabledMembership("a2")+`
     )
-  )`, strconv.FormatInt(userIDInt, 10))
+  )`, strconv.FormatInt(userIDInt, 10), s.workspaceOrgID)
 	if err != nil {
 		return PermissionSnapshot{}, false, fmt.Errorf("load auth permissions: %w", err)
 	}

@@ -272,7 +272,7 @@ main() {
 
     # Parse arguments
     local releases_url_override=""
-    local api_url_override=""
+    local api_url_override="" # TOKAMAK_INSTALLER_DEFAULT_API_URL
     while [[ $# -gt 0 ]]; do
         case $1 in
             --releases-url)   releases_url_override="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
@@ -293,7 +293,8 @@ main() {
     # tokamak-cli/src/band.rs) when the release source publishes one.
     local cli_name="tokamak"
     local label=""
-    case "${TOKAMAK_BAND:-}" in
+    local default_band="" # TOKAMAK_INSTALLER_DEFAULT_BAND
+    case "${TOKAMAK_BAND:-$default_band}" in
         dev|development)  cli_name="tokamak-dev";  label=" (development)" ;;
         stag|staging|stg) cli_name="tokamak-stag"; label=" (staging)" ;;
     esac

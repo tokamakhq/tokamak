@@ -96,6 +96,9 @@ services:
       TOKAMAK_LITE_ADMIN_PUBLIC_URL: ${TOKAMAK_LITE_ADMIN_PUBLIC_URL:-http://localhost:${TOKAMAK_LITE_ADMIN_HOST_PORT:-8081}}
       TOKAMAK_LITE_ADMIN_EMAIL: ${TOKAMAK_LITE_ADMIN_EMAIL:-}
       TOKAMAK_LITE_ADMIN_PASSWORD: ${TOKAMAK_LITE_ADMIN_PASSWORD:-}
+      TOKAMAK_AUTH_GOOGLE_CLIENT_ID: ${TOKAMAK_AUTH_GOOGLE_CLIENT_ID:-}
+      TOKAMAK_AUTH_GOOGLE_CLIENT_SECRET: ${TOKAMAK_AUTH_GOOGLE_CLIENT_SECRET:-}
+      TOKAMAK_AUTH_GOOGLE_WORKSPACE_DOMAIN: ${TOKAMAK_AUTH_GOOGLE_WORKSPACE_DOMAIN:-}
       # Peers (a TLS proxy in front of Lite) whose X-Forwarded-* headers are
       # honoured, as CIDRs or addresses. Empty: forwarding headers are rebuilt
       # from the connection.

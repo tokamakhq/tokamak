@@ -7,11 +7,29 @@ const installers = ["install.ps1", "install.sh"] as const;
 export const DEFAULT_RELEASES_URL = "https://github.com/tokamakhq/tokamak/releases/latest/download";
 const defaultLine = /^([ \t]*(?:return|echo) )"[^"]+"( # TOKAMAK_INSTALLER_DEFAULT_URL)\r?$/gm;
 
-export function renderInstaller(source: string, origin: string): string {
-  if ([...source.matchAll(defaultLine)].length !== 1) {
-    throw new Error("Installer must have exactly one TOKAMAK_INSTALLER_DEFAULT_URL marker");
+interface InstallerDeployment {
+  band?: string;
+  apiUrl?: string;
+}
+
+function stamp(source: string, pattern: RegExp, value: string, variable: string): string {
+  if ([...source.matchAll(pattern)].length !== 1) {
+    throw new Error(`Installer must have exactly one ${variable} marker`);
   }
-  return source.replace(defaultLine, `$1"${origin}"$2`);
+  return source.replace(pattern, (_, prefix: string, suffix: string) => `${prefix}"${value}"${suffix}`);
+}
+
+export function renderInstaller(source: string, origin: string, deployment: InstallerDeployment = {}): string {
+  let rendered = stamp(source, defaultLine, origin, "TOKAMAK_INSTALLER_DEFAULT_URL");
+  if (deployment.band) {
+    rendered = stamp(rendered, /^(.*?)"[^"\r\n]*"( # TOKAMAK_INSTALLER_DEFAULT_BAND)\r?$/gm,
+      deployment.band, "TOKAMAK_INSTALLER_DEFAULT_BAND");
+  }
+  if (deployment.apiUrl) {
+    rendered = stamp(rendered, /^(.*?)"[^"\r\n]*"(,? # TOKAMAK_INSTALLER_DEFAULT_API_URL)\r?$/gm,
+      deployment.apiUrl, "TOKAMAK_INSTALLER_DEFAULT_API_URL");
+  }
+  return rendered;
 }
 
 /**
@@ -21,15 +39,22 @@ export function renderInstaller(source: string, origin: string): string {
  * example `https://tokamak.example.com/cli`; the default is the latest GitHub
  * Release. Users can still override it with TOKAMAK_RELEASES_URL.
  */
-export function installerDefaults(releasesUrl?: string): Plugin {
+export function installerDefaults(releasesUrl?: string, deployment: InstallerDeployment = {}): Plugin {
   const origin = (releasesUrl || DEFAULT_RELEASES_URL).trim().replace(/\/+$/, "");
-  if (!/^https?:\/\/[^\s"]+$/.test(origin)) {
+  const isShellSafeUrl = (value: string) => /^https?:\/\/[^\s"'$`\\]+$/.test(value);
+  if (!isShellSafeUrl(origin)) {
     throw new Error(`Invalid TOKAMAK_INSTALLER_RELEASES_URL: ${releasesUrl}`);
+  }
+  if (deployment.band && !["prod", "dev", "stag"].includes(deployment.band)) {
+    throw new Error("Invalid TOKAMAK_INSTALLER_BAND");
+  }
+  if (deployment.apiUrl && !isShellSafeUrl(deployment.apiUrl)) {
+    throw new Error("Invalid TOKAMAK_INSTALLER_API_URL");
   }
   let config: ResolvedConfig;
 
   const render = (name: (typeof installers)[number]): string => {
-    return renderInstaller(readFileSync(path.join(config.publicDir, name), "utf8"), origin);
+    return renderInstaller(readFileSync(path.join(config.publicDir, name), "utf8"), origin, deployment);
   };
 
   return {

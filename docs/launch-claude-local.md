@@ -62,6 +62,10 @@ How the model is mapped:
 - The context window comes from the catalog when it has one (`Context: 1000000 tokens (cache)`); otherwise
   Claude Code assumes its own default.
 
+For the official DeepSeek provider, configure `https://api.deepseek.com/v1` as its endpoint.
+Tokamak sends Claude Code Messages requests to `https://api.deepseek.com/anthropic/v1/messages`
+and keeps OpenAI-format requests on the configured endpoint.
+
 ## 3. Launch
 
 ```bash

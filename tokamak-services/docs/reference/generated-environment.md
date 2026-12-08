@@ -108,6 +108,9 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKAMAK_AUTH_ENABLE_CORE_COMPAT` | `TOKAMAK_AUTH_ENABLE_CORE_COMPAT` | bool | no | service default / unset | no |
 | `TOKAMAK_AUTH_ENCRYPTION_SECRET` | `TOKAMAK_AUTH_ENCRYPTION_SECRET` | string | yes | service default / unset | no |
 | `TOKAMAK_AUTH_GIT_SHA` | `GIT_SHA` | string | no | service default / unset | no |
+| `TOKAMAK_AUTH_GOOGLE_CLIENT_ID` | `GOOGLE_CLIENT_ID` | string | no |  | no |
+| `TOKAMAK_AUTH_GOOGLE_CLIENT_SECRET` | `GOOGLE_CLIENT_SECRET` | string | yes | service default / unset | no |
+| `TOKAMAK_AUTH_GOOGLE_WORKSPACE_DOMAIN` | `GOOGLE_WORKSPACE_DOMAIN` | string | no |  | no |
 | `TOKAMAK_AUTH_HTTP_PORT` | `HTTP_PORT` | int | no | 8092 | no |
 | `TOKAMAK_AUTH_IDENTITY_EVENT_RETENTION` | `TOKAMAK_AUTH_IDENTITY_EVENT_RETENTION` | duration | no | service default / unset | no |
 | `TOKAMAK_AUTH_IDP_SYNC_BATCH_SIZE` | `IDP_SYNC_BATCH_SIZE` | int | no | 100 | no |
@@ -178,6 +181,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKAMAK_AUTH_SYSTEM_ADMIN_EMAIL` | `SYSTEM_ADMIN_EMAIL` | string | no |  | no |
 | `TOKAMAK_AUTH_UPSTREAM_URL` | `TOKAMAK_AUTH_UPSTREAM_URL` | string | no | service default / unset | no |
 | `TOKAMAK_AUTH_VERSION_TAG` | `VERSION_TAG` | string | no | dev | no |
+| `TOKAMAK_AUTH_WORKSPACE_ORGANIZATION` | `WORKSPACE_ORGANIZATION` | string | no |  | no |
 | `TOKAMAK_ENVIRONMENT` | `ENVIRONMENT` | string | no | dev | no |
 
 ## core
@@ -425,6 +429,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKAMAK_CORE_USAGE_WRITER_BUFFER` | `USAGE_WRITER_BUFFER` | int | no | 2048 | no |
 | `TOKAMAK_CORE_USAGE_WRITER_FLUSH_MS` | `USAGE_WRITER_FLUSH_MS` | int | no | 500 | no |
 | `TOKAMAK_CORE_VERSION_TAG` | `VERSION_TAG` | string | no | dev | no |
+| `TOKAMAK_CORE_WORKSPACE_ORGANIZATION` | `WORKSPACE_ORGANIZATION` | string | no |  | no |
 | `TOKAMAK_ENVIRONMENT` | `ENVIRONMENT` | string | no | dev | no |
 
 ## billing

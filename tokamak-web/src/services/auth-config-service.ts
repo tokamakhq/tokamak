@@ -14,6 +14,7 @@ export interface AuthConfig {
   oauth_redirect_uri: string;
   /** Sign-in options in display order. Absent on older backends. */
   login_methods?: LoginMethod[];
+  google_direct?: boolean;
   /** Whether new accounts may sign themselves up (password form or emailed code). */
   self_signup?: boolean;
   /**
@@ -52,6 +53,7 @@ export function loginMethodsOf(cfg: Pick<AuthConfig, "login_methods"> | null | u
 export interface SignInMethodsState {
   password: boolean;
   email_code: boolean;
+  google_direct?: boolean;
   self_signup: boolean;
 }
 
@@ -73,6 +75,7 @@ export function mergeLoginMethods(
   const out: LoginMethod[] = [];
   if (signIn?.password) out.push("password");
   if (signIn?.email_code) out.push("email_code");
+  if (signIn?.google_direct) out.push("google");
   return Array.from(new Set([...out, ...providers]));
 }
 
@@ -108,6 +111,7 @@ async function fetchSignInMethods(): Promise<SignInMethodsState | null> {
     return {
       password: body.password === true,
       email_code: body.email_code === true,
+      ...(body.google_direct === true && { google_direct: true }),
       self_signup: body.self_signup === true,
     };
   } catch {
@@ -196,6 +200,7 @@ export async function getAuthConfig(): Promise<AuthConfig> {
       const data: AuthConfig = await res.json();
       const signIn = await signInPromise;
       data.login_methods = mergeLoginMethods(data.login_methods, signIn);
+      if (signIn?.google_direct) data.google_direct = true;
       data.self_signup = signIn?.self_signup ?? false;
       // Allow local dev to override the redirect URI from the env var
       const localRedirectUri = import.meta.env.VITE_OAUTH_REDIRECT_URI;

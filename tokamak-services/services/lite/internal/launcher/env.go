@@ -128,7 +128,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			// Personal organizations are provisioned at first sign-in, as in
 			// the production profile.
 			"TOKAMAK_CORE_ORG_PROVISIONING_ENABLED": "true",
-			// Email and password, served by auth, is the only sign-in method.
+			// Lite gets its sign-in methods from auth.
 			"TOKAMAK_CORE_LOGIN_METHODS":        "none",
 			"TOKAMAK_CORE_PREVIEW_AUTH_MODE":    "oauth",
 			"TOKAMAK_CORE_OAUTH_FRONTEND_URL":   cfg.PublicURL,

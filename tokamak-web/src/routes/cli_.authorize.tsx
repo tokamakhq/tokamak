@@ -98,6 +98,9 @@ function CliAuthorizePage() {
         setKeys(inventory.items ?? []);
         let selected: number | undefined;
         try {
+          if (orgs.workspace_only && orgs.data.length === 0) {
+            throw new Error("This account needs an active workspace membership before it can approve CLI access.");
+          }
           selected = approvalOrganization(orgs.data, session.organization_id);
         } catch (error) {
           setState({ kind: "error", message: (error as Error).message });

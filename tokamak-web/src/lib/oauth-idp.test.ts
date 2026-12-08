@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+let googleDirect = false;
+
 vi.mock("@/services/auth-config-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/auth-config-service")>()),
   getAuthConfig: async () => ({
     auth_mode: "oauth",
+    google_direct: googleDirect,
     auth_url: "https://id.example.com",
     auth_realm: "tokamak",
     auth_client_id: "jan-client",
@@ -24,7 +27,29 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  googleDirect = false;
   vi.unstubAllGlobals();
+});
+
+it("starts direct Google authorization via auth and preserves the flow through the callback", async () => {
+  googleDirect = true;
+  const fetch = vi.fn(async (url: string, request: RequestInit) => {
+    expect(url).toMatch(/\/auth\/google\/start$/);
+    expect(request.credentials).toBe("include");
+    const { state, code_challenge } = JSON.parse(String(request.body));
+    expect(code_challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    return Response.json({
+      authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`,
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  const url = new URL(await buildIdpAuthUrl("google", "/usage"));
+  expect(url.origin).toBe("https://accounts.google.com");
+  const flow = retrieveOAuthState(url.searchParams.get("state")!);
+  expect(flow).toMatchObject({ directGoogle: true, redirectUrl: "/usage" });
+  expect(flow?.codeVerifier).toHaveLength(128);
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 it("puts only the opaque nonce in the authorization URL", async () => {

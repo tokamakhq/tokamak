@@ -120,7 +120,11 @@ type Config struct {
 	// hash itself and issues its own sessions (Tokamak Lite). "local" has no
 	// self-service sign-up, verification or reset email; an operator sets
 	// passwords with the auth-local-user command.
-	PasswordDirectory string
+	PasswordDirectory     string
+	GoogleClientID        string
+	GoogleClientSecret    string
+	GoogleWorkspaceDomain string
+	WorkspaceOrganization string
 	// EmailCodeLoginEnabled turns on sign-in by a one-time code or link sent
 	// by email. It shares the Keycloak settings above (to resolve the
 	// address to an account), the invitation SMTP settings, and issues
@@ -211,6 +215,10 @@ func LoadConfig() Config {
 		PasswordLoginEnabled:        serviceruntime.BoolEnv("PASSWORD_LOGIN_ENABLED"),
 		SelfSignupEnabled:           serviceruntime.BoolEnv("SELF_SIGNUP_ENABLED"),
 		PasswordDirectory:           strings.ToLower(strings.TrimSpace(serviceruntime.Env("PASSWORD_DIRECTORY", "keycloak"))),
+		GoogleClientID:              serviceruntime.Env("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret:          serviceruntime.Env("GOOGLE_CLIENT_SECRET", ""),
+		GoogleWorkspaceDomain:       strings.ToLower(serviceruntime.Env("GOOGLE_WORKSPACE_DOMAIN", "")),
+		WorkspaceOrganization:       serviceruntime.Env("WORKSPACE_ORGANIZATION", ""),
 		EmailCodeLoginEnabled:       serviceruntime.BoolEnv("EMAIL_CODE_LOGIN_ENABLED"),
 		KeycloakBaseURL:             serviceruntime.Env("KEYCLOAK_BASE_URL", ""),
 		KeycloakRealm:               serviceruntime.Env("KEYCLOAK_REALM", ""),
@@ -292,18 +300,25 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 		return nil
 	})
 	var store *authpostgres.Store
+	if cfg.WorkspaceOrganization != "" && cfg.DBDSN == "" {
+		return nil, fmt.Errorf("WORKSPACE_ORGANIZATION requires an auth database")
+	}
 	if cfg.DBDSN != "" {
 		opened, err := authpostgres.OpenStore(context.Background(), authpostgres.StoreConfig{
-			DSN:              cfg.DBDSN,
-			Schema:           cfg.DBSchema,
-			JWTSecret:        cfg.JWTSecret,
-			JWTIssuer:        cfg.JWTIssuer,
-			JWTAudience:      cfg.JWTAudience,
-			EncryptionSecret: cfg.EncryptionSecret,
+			WorkspaceOrganization: cfg.WorkspaceOrganization,
+			DSN:                   cfg.DBDSN,
+			Schema:                cfg.DBSchema,
+			JWTSecret:             cfg.JWTSecret,
+			JWTIssuer:             cfg.JWTIssuer,
+			JWTAudience:           cfg.JWTAudience,
+			EncryptionSecret:      cfg.EncryptionSecret,
 
 			APIKeyLastUsedInterval: cfg.APIKeyLastUsedInterval,
 		})
 		if err != nil {
+			if cfg.WorkspaceOrganization != "" {
+				return nil, err
+			}
 			log.Warn().Err(err).Bool("core_compat", cfg.CoreCompat).Msg("auth store unavailable")
 		} else {
 			store = opened
@@ -437,7 +452,7 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 		return ok
 	})
 	startAppEventPrune(ctx, appAccessSvc)
-	authProxy := newAuthProxy(authProxyDeps{
+	deps := authProxyDeps{
 		mcpService:         mcpService,
 		refreshPolicy:      refreshPolicy,
 		authz:              authz,
@@ -458,7 +473,12 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 		idpSyncCfg:         cfg.IdPSync,
 		appAccessSvc:       appAccessSvc,
 		ssoSvc:             ssoSvc,
-	})
+	}
+	deps.google, err = newGoogleSignIn(cfg, deps)
+	if err != nil {
+		log.Error().Err(err).Msg("direct Google sign-in disabled")
+	}
+	authProxy := newAuthProxy(deps)
 	serviceruntime.MountProxy(router, "/api/auth", authProxy)
 	serviceruntime.MountProxy(router, "/auth", authProxy)
 	serviceruntime.MountProxy(router, "/.well-known/oauth-authorization-server", authProxy)
@@ -491,6 +511,7 @@ type authProxyDeps struct {
 	idpSyncCfg         IdPSyncConfig
 	appAccessSvc       *application.AppAccessService
 	ssoSvc             *application.SSOService
+	google             *googleSignIn
 }
 
 // newAuthProxy builds the single gin handler mounted at the auth prefixes. It
@@ -524,7 +545,10 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 		if handleTokenRoutes(c, deps.tokenSvc) {
 			return
 		}
-		if handleSignInSettingsRoutes(c, deps.signInPolicy, deps.store, deps.serviceTokenSvc) {
+		if handleSignInSettingsRoutes(c, deps.signInPolicy, deps.store, deps.serviceTokenSvc, deps.google != nil) {
+			return
+		}
+		if handleGoogleRoutes(c, deps) {
 			return
 		}
 		if handleEnvironmentReport(c, deps.serviceTokenSvc, deps.signInPolicy) {
@@ -859,18 +883,18 @@ func newLocalSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *app
 		Issuer:       localpassword.Issuer,
 	})
 	passwordSvc.SetSessionRevoker(store)
-	// No override source: password is the only way in, so a console switch
-	// that turned it off would lock every account out, the operator's too.
+	// Local password remains available for operators and first-time Google
+	// linking, independent of the console's sign-in settings.
 	policy := application.NewSignInPolicy(nil,
 		application.SignInSwitches{Password: true},
 		application.SignInSwitches{Password: true},
 		0)
 	policy.SetReasons(map[string]string{
 		"email_code":  "This deployment checks passwords itself (PASSWORD_DIRECTORY=local) and sends no email.",
-		"self_signup": "Accounts are created by an operator on this deployment (PASSWORD_DIRECTORY=local).",
+		"self_signup": "Password accounts are created by an operator on this deployment (PASSWORD_DIRECTORY=local).",
 	})
 	passwordSvc.SetSwitches(policy)
-	log.Info().Str("password_directory", "local").Msg("Tokamak sign-in methods: local email and password only")
+	log.Info().Str("password_directory", "local").Msg("Tokamak local password sign-in enabled")
 	return passwordSvc, nil, policy
 }
 

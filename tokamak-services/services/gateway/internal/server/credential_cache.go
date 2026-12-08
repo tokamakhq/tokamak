@@ -33,6 +33,7 @@ func isCredentialRoute(path string) bool {
 		// /auth/mcp/ mirrors Auth's own no-store scope for MCP OAuth, whose
 		// token and approval responses carry codes and tokens.
 		return strings.HasPrefix(path, "/auth/password/") || strings.HasPrefix(path, "/auth/email-code/") ||
+			strings.HasPrefix(path, "/auth/google/") ||
 			strings.HasPrefix(path, "/auth/mcp/")
 	}
 }

@@ -41,6 +41,7 @@ var hiddenNames = map[string]bool{
 	"ENABLE_PREVIEW_BYPASS":       true,
 	"PREVIEW_AUTH_MODE":           true,
 	"INTERNAL_EMAIL":              true, // authorization gate on internal surfaces
+	"WORKSPACE_ORGANIZATION":      true, // deployment-owned single-workspace authorization boundary
 	"ADMIN_IMPERSONATION_ENABLED": true, // audited security control, deployment-owned
 	// Admission-ceiling estimators: inputs to billing's cost ceiling, i.e.
 	// financial policy even though their names carry no BILLING_ prefix.

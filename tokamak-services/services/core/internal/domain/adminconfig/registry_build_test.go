@@ -226,6 +226,7 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 		"USAGE_WRITER_BUFFER":                                       "editable-restart",
 		"USAGE_WRITER_FLUSH_MS":                                     "editable-restart",
 		"VERSION_TAG":                                               "readonly",
+		"WORKSPACE_ORGANIZATION":                                    "hidden",
 	}
 
 	cat := configenv.ReadCatalog()

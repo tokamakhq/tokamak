@@ -85,6 +85,18 @@ describe("installer release source defaults", () => {
     }
   });
 
+  it("stamps the deployment band and API URL in both served scripts", async () => {
+    const root = fixture();
+    await build({ root, configFile: false, logLevel: "silent", plugins: [
+      installerDefaults("https://tokamak.example.com/cli", { band: "dev", apiUrl: "https://tokamak.example.com" }),
+    ] });
+    for (const name of names) {
+      const output = readFileSync(path.join(root, "dist", name), "utf8");
+      expect(output).toContain('"dev" # TOKAMAK_INSTALLER_DEFAULT_BAND');
+      expect(output).toMatch(/"https:\/\/tokamak\.example\.com",? # TOKAMAK_INSTALLER_DEFAULT_API_URL/);
+    }
+  });
+
   it("fails the build on an invalid release URL or missing/duplicated template marker", () => {
     expect(() => installerDefaults("not a url")).toThrow("Invalid TOKAMAK_INSTALLER_RELEASES_URL");
     expect(() => installerDefaults('https://x.example.com/"; rm -rf ~; "')).toThrow("Invalid");

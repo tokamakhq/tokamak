@@ -74,15 +74,20 @@ CREATE FUNCTION {{SCHEMA}}.backfill_token_usage_team_attribution() RETURNS bigin
     LANGUAGE plpgsql
     SET "TimeZone" TO 'UTC'
     SET search_path TO 'pg_catalog', 'pg_temp'
-    SET "tokamak.usage_maintenance" TO 'on'
-    SET "tokamak.usage_rollup_write" TO 'on'
     AS $_$
 DECLARE
     attributed  bigint := 0;
     moved_5min  bigint := 0;
     moved_daily bigint := 0;
     collided    bigint := 0;
+    previous_maintenance text := current_setting('tokamak.usage_maintenance', true);
+    previous_rollup_write text := current_setting('tokamak.usage_rollup_write', true);
 BEGIN
+    -- Managed PostgreSQL may reject custom settings in a function declaration.
+    -- Set them locally and restore them on success. An error rolls back the
+    -- statement (or its subtransaction), including these local settings.
+    PERFORM set_config('tokamak.usage_maintenance', 'on', true);
+    PERFORM set_config('tokamak.usage_rollup_write', 'on', true);
     IF NOT {{SCHEMA}}.usage_maintenance_declared() THEN
         RAISE EXCEPTION
             'backfill_token_usage_team_attribution: this rewrites the owning team of '
@@ -215,6 +220,8 @@ BEGIN
     RAISE NOTICE
         '000106: attributed % usage row(s); moved % five-minute and % daily bucket(s).',
         attributed, moved_5min, moved_daily;
+    PERFORM set_config('tokamak.usage_rollup_write', COALESCE(previous_rollup_write, ''), true);
+    PERFORM set_config('tokamak.usage_maintenance', COALESCE(previous_maintenance, ''), true);
     RETURN attributed;
 END;
 $_$;
@@ -816,13 +823,15 @@ END $$;
 CREATE FUNCTION {{SCHEMA}}.fold_team_rollup_buckets(org_id bigint) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
-    SET "tokamak.usage_maintenance" TO 'on'
-    SET "tokamak.usage_rollup_write" TO 'on'
     AS $_$
 DECLARE
     folded_5min  bigint := 0;
     folded_daily bigint := 0;
+    previous_maintenance text := current_setting('tokamak.usage_maintenance', true);
+    previous_rollup_write text := current_setting('tokamak.usage_rollup_write', true);
 BEGIN
+    PERFORM set_config('tokamak.usage_maintenance', 'on', true);
+    PERFORM set_config('tokamak.usage_rollup_write', 'on', true);
     IF NOT {{SCHEMA}}.usage_maintenance_declared() THEN
         RAISE EXCEPTION
             'fold_team_rollup_buckets: this merges usage buckets, which only the '
@@ -932,6 +941,8 @@ BEGIN
 
     RAISE NOTICE '000107: folded % five-minute and % daily bucket(s) into their team.',
         folded_5min, folded_daily;
+    PERFORM set_config('tokamak.usage_rollup_write', COALESCE(previous_rollup_write, ''), true);
+    PERFORM set_config('tokamak.usage_maintenance', COALESCE(previous_maintenance, ''), true);
     RETURN folded_5min + folded_daily;
 END;
 $_$;
@@ -1251,12 +1262,12 @@ END $$;
 CREATE FUNCTION {{SCHEMA}}.merge_legacy_user_usage(legacy_user_id text, surviving_user_id text) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
-    SET "tokamak.usage_maintenance" TO 'on'
     AS $$
 DECLARE
     tables_touched integer := 0;
     moved integer;
     folded integer;
+    previous_maintenance text := current_setting('tokamak.usage_maintenance', true);
 BEGIN
     -- A merge into itself is not a no-op, it is a fold whose source and
     -- destination are the same owner — which the conservation check refuses at
@@ -1271,6 +1282,7 @@ BEGIN
             'merge_legacy_user_usage: the legacy and surviving user are the same (%); a merge '
             'moves history BETWEEN accounts', legacy_user_id;
     END IF;
+    PERFORM set_config('tokamak.usage_maintenance', 'on', true);
 
     -- ── The base rows. `user_id` is the entire change; the seal guard checks
     -- that with a whole-row comparison, so any drift in this statement is
@@ -1383,7 +1395,19 @@ BEGIN
         tables_touched := tables_touched + 1;
     END IF;
 
+    PERFORM set_config('tokamak.usage_maintenance', COALESCE(previous_maintenance, ''), true);
     RETURN tables_touched;
+END;
+$$;
+
+-- Keep the separate billing activation check intact on PostgreSQL servers that
+-- grant SET on this parameter. A host that refuses the attribute can start core
+-- with billing disabled, while the billing boundary check continues to fail closed.
+DO $$
+BEGIN
+    ALTER FUNCTION {{SCHEMA}}.merge_legacy_user_usage(text, text) SET "tokamak.usage_maintenance" TO 'on';
+EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE 'Database role cannot attach tokamak.usage_maintenance to the merge function; billing activation remains unavailable';
 END;
 $$;
 
@@ -1409,12 +1433,16 @@ $$;
 --
 
 CREATE FUNCTION {{SCHEMA}}.record_usage_batch(rows jsonb) RETURNS bigint
-    LANGUAGE sql SECURITY DEFINER
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     SET "TimeZone" TO 'UTC'
-    SET "tokamak.usage_rollup_write" TO 'on'
     AS $$
-SELECT 1 FROM {{SCHEMA}}.workload_runs w
+DECLARE
+    previous_rollup_write text := current_setting('tokamak.usage_rollup_write', true);
+    inserted bigint;
+BEGIN
+PERFORM set_config('tokamak.usage_rollup_write', 'on', true);
+PERFORM 1 FROM {{SCHEMA}}.workload_runs w
  WHERE (w.id, w.organization_id) IN (
      SELECT r.run_id, r.organization_id
        FROM jsonb_to_recordset(rows) AS r(run_id uuid, organization_id bigint))
@@ -1520,9 +1548,14 @@ rd AS (
         updated_at = NOW()
 )
 SELECT (SELECT count(*) FROM ins)
+INTO inserted
 FROM (SELECT set_config('tokamak.usage_inserted_execution_ids',
       COALESCE(jsonb_agg(execution_id) FILTER (WHERE execution_id IS NOT NULL), '[]'::jsonb)::text, true)
-      FROM ins) AS receipt$$;
+      FROM ins) AS receipt;
+PERFORM set_config('tokamak.usage_rollup_write', COALESCE(previous_rollup_write, ''), true);
+RETURN inserted;
+END;
+$$;
 
 --
 -- Name: relocate_usage_partition(timestamp with time zone); Type: FUNCTION; Schema: {{SCHEMA}}; Owner: -
@@ -1582,12 +1615,13 @@ CREATE FUNCTION {{SCHEMA}}.repair_settled_usage_rollups(p_from timestamp with ti
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
     SET "TimeZone" TO 'UTC'
-    SET "tokamak.usage_rollup_write" TO 'on'
     AS $$
 DECLARE
     gap    record;
     fixed  bigint := 0;
+    previous_rollup_write text := current_setting('tokamak.usage_rollup_write', true);
 BEGIN
+    PERFORM set_config('tokamak.usage_rollup_write', 'on', true);
     FOR gap IN
         SELECT * FROM {{SCHEMA}}.settled_usage_rollup_shortfall(p_from, p_to)
          ORDER BY rollup, bucket_start, user_id, project_id, model, provider,
@@ -1647,6 +1681,7 @@ BEGIN
         END IF;
         fixed := fixed + 1;
     END LOOP;
+    PERFORM set_config('tokamak.usage_rollup_write', COALESCE(previous_rollup_write, ''), true);
     RETURN fixed;
 END;
 $$;

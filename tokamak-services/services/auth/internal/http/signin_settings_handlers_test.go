@@ -27,7 +27,7 @@ func signInRouter(policy *application.SignInPolicy, tokens *application.ServiceT
 	// A zero Store is enough: every branch tested here answers before the
 	// store is touched (the writes themselves are covered against Postgres).
 	r.Any("/*path", func(c *gin.Context) {
-		if !handleSignInSettingsRoutes(c, policy, &authpostgres.Store{}, tokens) {
+		if !handleSignInSettingsRoutes(c, policy, &authpostgres.Store{}, tokens, false) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not handled"})
 		}
 	})

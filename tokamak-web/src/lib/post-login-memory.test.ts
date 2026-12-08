@@ -23,6 +23,19 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("bootstrap memory", () => {
+  it("completes a workspace-only sign-in when domain enrollment adds the workspace", async () => {
+    const memory = await load();
+    const workspace = { id: 1, active: true, is_personal: false };
+    request.mockResolvedValueOnce(response({ data: [], workspace_only: true }))
+      .mockResolvedValueOnce(response({ onboarding_eligible: true, personal_org: { state: "pending" } }))
+      .mockResolvedValueOnce(response({ data: [workspace], workspace_only: true }));
+    await expect(memory.bootstrapLogin("new-workspace-member"))
+      .resolves.toEqual({ activeOrganizationChanged: true });
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/me/organizations", "/v1/me/bootstrap", "/v1/me/organizations",
+    ]);
+  });
+
   it("remembers a clean bootstrap for its identity and adopts it for a refreshed token", async () => {
     const memory = await load();
     request.mockResolvedValueOnce(response({ data: [personal] }))

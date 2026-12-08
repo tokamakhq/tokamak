@@ -1,10 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { Button } from "@tokamak/ui";
 
 import { useAuth } from "@/stores/auth-store";
-import { retrieveOAuthState, exchangeCodeForTokens } from "@/lib/oauth";
+import { retrieveOAuthState, exchangeCodeForTokens, exchangeGoogleCode, linkGoogleAccount, GoogleLinkError } from "@/lib/oauth";
 import {
   snapshotAndCleanOAuthCallback,
 } from "@/lib/oauth-callback";
@@ -29,10 +29,18 @@ function OAuthCallbackPage() {
   const navigate = useNavigate();
   const loginWithOAuth = useAuth((s) => s.loginWithOAuth);
   const [error, setError] = useState<string | null>(null);
+  const [linkEmail, setLinkEmail] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
   // An authorization code is single-use: a second exchange fails with
   // invalid_grant and would turn a good login into a failure screen. The ref
   // guards the double effect invocation StrictMode performs in development.
   const startedRef = useRef(false);
+
+  const finish = useCallback(async (tokens: OAuthTokenResponse) => {
+    loginWithOAuth(tokens);
+    await navigate({ to: "/", replace: true });
+  }, [loginWithOAuth, navigate]);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -59,17 +67,65 @@ function OAuthCallbackPage() {
           );
         }
 
-        loginWithOAuth(await exchangeCodeForTokens(code, oauthData.codeVerifier));
-
-        // Land on the console root and drop the code from the URL so it is not
-        // left in history, or replayed by a refresh.
-        await navigate({ to: "/", replace: true });
+        if (oauthData.directGoogle) {
+          const result = await exchangeGoogleCode(code, state, oauthData.codeVerifier);
+          if ("linkEmail" in result) {
+            setLinkEmail(result.linkEmail);
+            return;
+          }
+          await finish(result.tokens);
+        } else {
+          await finish(await exchangeCodeForTokens(code, oauthData.codeVerifier));
+        }
       } catch {
         // Raw provider/fetch errors may echo a code, verifier or token.
         setError("Authentication failed. Please try signing in again.");
       }
     })();
-  }, [loginWithOAuth, navigate]);
+  }, [finish]);
+
+  async function submitLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (linking) return;
+    const form = event.currentTarget;
+    const password = new FormData(form).get("password");
+    if (typeof password !== "string" || !password) return;
+    form.reset();
+    setLinkError(null);
+    setLinking(true);
+    try {
+      const tokens = await linkGoogleAccount(password);
+      setLinkEmail(null);
+      try {
+        await finish(tokens);
+      } catch {
+        setError("Sign-in could not finish. Return to sign-in and try again.");
+      }
+    } catch (err) {
+      setLinkError(err instanceof GoogleLinkError ? err.message : "Google sign-in could not finish. Please try again.");
+    } finally {
+      setLinking(false);
+    }
+  }
+
+  if (linkEmail) {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-background px-6">
+        <form className="w-full max-w-sm space-y-4" onSubmit={submitLink}>
+          <h1 className="text-lg font-semibold">Link your Google account</h1>
+          <p className="text-sm text-muted-foreground">Enter your existing Tokamak password for {linkEmail}.</p>
+          <input type="hidden" name="username" autoComplete="username" value={linkEmail} />
+          <label className="block text-sm">
+            Password
+            <input className="mt-1 w-full rounded-md border bg-background px-3 py-2" name="password" type="password" autoComplete="current-password" required />
+          </label>
+          {linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
+          <Button type="submit" className="w-full" disabled={linking}>{linking ? "Linking…" : "Link and sign in"}</Button>
+          <a className="block text-center text-sm underline" href="/">Return to sign-in</a>
+        </form>
+      </div>
+    );
+  }
 
   if (error) {
     return (

@@ -36,6 +36,8 @@ type Claims struct {
 	PreferredUsername string
 	Email             string
 	EmailVerified     bool
+	HostedDomain      string
+	Nonce             string
 	Name              string
 	Picture           string
 	Roles             []string
@@ -68,10 +70,11 @@ type Config struct {
 
 // Validator validates RS256 JWTs against an OIDC provider's JWKS keyset.
 type Validator struct {
-	cfg     Config
-	mu      sync.RWMutex
-	keys    map[string]*rsa.PublicKey
-	fetched time.Time
+	cfg             Config
+	alternateIssuer string
+	mu              sync.RWMutex
+	keys            map[string]*rsa.PublicKey
+	fetched         time.Time
 
 	httpClient *http.Client
 }
@@ -147,7 +150,7 @@ func (v *Validator) Validate(ctx context.Context, rawToken string) (Claims, erro
 		return Claims{}, errors.New("invalid oidc claims format")
 	}
 	iss := claimString(mapClaims["iss"])
-	if iss != v.cfg.Issuer {
+	if iss != v.cfg.Issuer && (iss == "" || iss != v.alternateIssuer) {
 		return Claims{}, fmt.Errorf("issuer mismatch: got %q, want %q", iss, v.cfg.Issuer)
 	}
 	sub := claimString(mapClaims["sub"])
@@ -184,6 +187,8 @@ func (v *Validator) Validate(ctx context.Context, rawToken string) (Claims, erro
 		PreferredUsername: claimString(mapClaims["preferred_username"]),
 		Email:             claimString(mapClaims["email"]),
 		EmailVerified:     claimBool(mapClaims["email_verified"]),
+		HostedDomain:      claimString(mapClaims["hd"]),
+		Nonce:             claimString(mapClaims["nonce"]),
 		Name:              claimString(mapClaims["name"]),
 		Picture:           claimString(mapClaims["picture"]),
 		Roles:             roles,

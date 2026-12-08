@@ -169,9 +169,11 @@ func (h *AdminOrganizationHandler) ListOrganizationsSelfServe(c *gin.Context) {
 		responses.HandleError(c, err, "failed to list organizations")
 		return
 	}
-	data := make([]organizationMembershipDTO, len(memberships))
-	for i := range memberships {
-		data[i] = toOrganizationMembershipDTO(memberships[i])
+	data := make([]organizationMembershipDTO, 0, len(memberships))
+	for _, membership := range memberships {
+		if h.workspaceOrganization == "" || membership.Organization.PublicID == h.workspaceOrganization {
+			data = append(data, toOrganizationMembershipDTO(membership))
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"data": data})
 }
@@ -194,6 +196,10 @@ func (h *AdminOrganizationHandler) CreateOrganizationSelfServe(c *gin.Context) {
 		responses.HandleError(c, platformerrors.NewError(c.Request.Context(), platformerrors.LayerHandler,
 			platformerrors.ErrorTypeUnauthorized, "authenticated user is required", nil, "org-create-selfserve-no-user"),
 			"authenticated user is required")
+		return
+	}
+	if h.workspaceOrganization != "" {
+		responses.HandleNewError(c, platformerrors.ErrorTypeForbidden, "workspace creation is disabled", "fa138d49-91db-4eb3-9582-6357faaad220")
 		return
 	}
 	var req createOrganizationSelfServeRequest

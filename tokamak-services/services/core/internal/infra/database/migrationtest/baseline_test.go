@@ -1,10 +1,60 @@
 package migrationtest
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestBaseline_FreshInstallWithoutCustomParameterGrants(t *testing.T) {
+	h := New(t)
+	ctx := context.Background()
+	_, err := h.Conn.ExecContext(ctx, `CREATE ROLE baseline_unprivileged_owner NOLOGIN`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := h.Conn.ExecContext(ctx, `RESET ROLE`)
+		require.NoError(t, err)
+		_, err = h.Conn.ExecContext(ctx, `DROP SCHEMA `+SchemaName+` CASCADE`)
+		require.NoError(t, err)
+		_, err = h.Conn.ExecContext(ctx, `DROP ROLE baseline_unprivileged_owner`)
+		require.NoError(t, err)
+	})
+	for _, statement := range []string{
+		`ALTER SCHEMA ` + SchemaName + ` OWNER TO baseline_unprivileged_owner`,
+		`ALTER TABLE ` + SchemaName + `.schema_migrations OWNER TO baseline_unprivileged_owner`,
+		`SET ROLE baseline_unprivileged_owner`,
+	} {
+		_, err := h.Conn.ExecContext(ctx, statement)
+		require.NoError(t, err)
+	}
+
+	h.MigrateTo(t, baselineVersion)
+	tx, err := h.Conn.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+
+	_, err = tx.ExecContext(ctx, `SET LOCAL tokamak.usage_rollup_write = 'off'`)
+	require.NoError(t, err)
+	var inserted int
+	require.NoError(t, tx.QueryRowContext(ctx,
+		`SELECT `+SchemaName+`.record_usage_batch('[]'::jsonb)`).Scan(&inserted))
+	require.Zero(t, inserted)
+
+	var setting, receipt string
+	require.NoError(t, tx.QueryRowContext(ctx, `
+		SELECT current_setting('tokamak.usage_rollup_write'),
+		       current_setting('tokamak.usage_inserted_execution_ids')`).Scan(&setting, &receipt))
+	require.Equal(t, "off", setting)
+	require.Equal(t, "[]", receipt)
+
+	var hasMergeAttribute bool
+	require.NoError(t, tx.QueryRowContext(ctx, `
+		SELECT COALESCE('tokamak.usage_maintenance=on' = ANY(proconfig), false)
+		FROM pg_proc WHERE oid = $1::regprocedure`,
+		SchemaName+`.merge_legacy_user_usage(text,text)`).Scan(&hasMergeAttribute))
+	require.False(t, hasMergeAttribute, "a restricted migration role must leave billing activation gated")
+}
 
 // 000001_baseline is the squash of the former 000001..000158 chain. These tests
 // pin what a fresh install must look like; the behaviour of the individual

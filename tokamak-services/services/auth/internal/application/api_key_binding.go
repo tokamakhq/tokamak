@@ -138,6 +138,9 @@ func (s *APIKeyService) resolveBinding(ctx context.Context, in CreateAPIKeyInput
 	case 1:
 		return s.bindTo(ctx, repo, orgs[0].ID)
 	case 0:
+		if workspaceRestricted(repo) {
+			return binding{}, apikey.ErrNotOrgMember
+		}
 		return s.requestPersonalOrg(ctx, repo, in.User.ID)
 	default:
 		return binding{}, apikey.ErrOrganizationRequired

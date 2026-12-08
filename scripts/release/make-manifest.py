@@ -23,8 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-# The binaries a full release publishes. The plain `tokamak` command name only:
-# deployment-band builds (tokamak-dev-*, tokamak-stag-*) are not published here.
+# The binaries a full release publishes, before applying a deployment band.
 ASSET_NAMES = (
     "tokamak-linux-x64",
     "tokamak-linux-arm64",
@@ -54,11 +53,14 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build(directory: Path, version: str, claude_code_version=None, allow_partial=False):
+def build(directory: Path, version: str, claude_code_version=None, allow_partial=False, band="prod"):
     """Return (manifest dict, SHA256SUMS text) for the binaries in `directory`."""
     version = normalize_version(version)
-    found = [name for name in ASSET_NAMES if (directory / name).is_file()]
-    missing = [name for name in ASSET_NAMES if name not in found]
+    assets = ASSET_NAMES if band == "prod" else tuple(
+        name.replace("tokamak-", f"tokamak-{band}-", 1) for name in ASSET_NAMES
+    )
+    found = [name for name in assets if (directory / name).is_file()]
+    missing = [name for name in assets if name not in found]
     if not found:
         raise ValueError(f"no release binaries in {directory}")
     if missing and not allow_partial:
@@ -83,11 +85,12 @@ def main(argv=None) -> int:
     parser.add_argument("directory", type=Path, help="directory holding the binaries; outputs are written here")
     parser.add_argument("--version", required=True, help="release version or tag, e.g. 2.6.0 or v2.6.0")
     parser.add_argument("--claude-code-version", help="optional Claude Code pin to publish in the manifest")
+    parser.add_argument("--band", choices=("prod", "dev", "stag"), default="prod")
     parser.add_argument("--allow-partial", action="store_true",
                         help="publish only the binaries present (local testing); a release needs all five")
     args = parser.parse_args(argv)
     try:
-        manifest, sums = build(args.directory, args.version, args.claude_code_version, args.allow_partial)
+        manifest, sums = build(args.directory, args.version, args.claude_code_version, args.allow_partial, args.band)
     except ValueError as error:
         print(f"make-manifest: {error}", file=sys.stderr)
         return 1

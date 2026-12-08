@@ -309,6 +309,51 @@
     },
     {
       "service": "auth",
+      "key": "GOOGLE_CLIENT_ID",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokamak-services/services/auth/internal/http/server.go"
+      ],
+      "runtime": "TOKAMAK_AUTH_GOOGLE_CLIENT_ID",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_AUTH_GOOGLE_CLIENT_ID"
+    },
+    {
+      "service": "auth",
+      "key": "GOOGLE_CLIENT_SECRET",
+      "type": "string",
+      "default": null,
+      "required": false,
+      "sources": [
+        "tokamak-services/services/auth/internal/http/server.go"
+      ],
+      "runtime": "TOKAMAK_AUTH_GOOGLE_CLIENT_SECRET",
+      "sensitive": true,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_AUTH_GOOGLE_CLIENT_SECRET"
+    },
+    {
+      "service": "auth",
+      "key": "GOOGLE_WORKSPACE_DOMAIN",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokamak-services/services/auth/internal/http/server.go"
+      ],
+      "runtime": "TOKAMAK_AUTH_GOOGLE_WORKSPACE_DOMAIN",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_AUTH_GOOGLE_WORKSPACE_DOMAIN"
+    },
+    {
+      "service": "auth",
       "key": "HTTP_PORT",
       "type": "int",
       "default": "8092",
@@ -1374,6 +1419,21 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_AUTH_VERSION_TAG"
+    },
+    {
+      "service": "auth",
+      "key": "WORKSPACE_ORGANIZATION",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokamak-services/services/auth/internal/http/server.go"
+      ],
+      "runtime": "TOKAMAK_AUTH_WORKSPACE_ORGANIZATION",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_AUTH_WORKSPACE_ORGANIZATION"
     },
     {
       "service": "auth",
@@ -6215,6 +6275,21 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_VERSION_TAG"
+    },
+    {
+      "service": "core",
+      "key": "WORKSPACE_ORGANIZATION",
+      "type": "string",
+      "default": "",
+      "required": false,
+      "sources": [
+        "tokamak-services/services/core/internal/handlers/adminusers/organization.go"
+      ],
+      "runtime": "TOKAMAK_CORE_WORKSPACE_ORGANIZATION",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_CORE_WORKSPACE_ORGANIZATION"
     },
     {
       "service": "core",

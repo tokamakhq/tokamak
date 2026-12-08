@@ -50,10 +50,12 @@ function organizationListSignal(signal?: AbortSignal): AbortSignal {
   return AbortSignal.any([AbortSignal.timeout(ORGANIZATION_LIST_TIMEOUT_MS), ...(signal ? [signal] : [])]);
 }
 
+export type OrganizationList = { data: UserOrganization[]; workspace_only?: boolean };
+
 export const organizationService = {
   // listMine returns the organizations the caller belongs to.
-  listMine: async (signal?: AbortSignal): Promise<{ data: UserOrganization[] }> =>
-    fetchJsonWithAuth<{ data: UserOrganization[] }>(ME_ORGANIZATIONS, { signal: organizationListSignal(signal) }),
+  listMine: async (signal?: AbortSignal): Promise<OrganizationList> =>
+    fetchJsonWithAuth<OrganizationList>(ME_ORGANIZATIONS, { signal: organizationListSignal(signal) }),
 
   // setActive points the caller's active organization at organizationId. The
   // backend validates membership (403 if not a member).

@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"tokamak/contract"
+	"tokamak/contract/serviceruntime"
 	"tokamak/contract/utils/platformerrors"
 	"tokamak/core/internal/application/audit"
 	"tokamak/core/internal/domain/capture"
@@ -42,11 +43,12 @@ type SuspendedAccounts interface {
 }
 
 type AdminOrganizationHandler struct {
-	organizationService *organization.Service
-	userService         *user.Service
-	suspended           SuspendedAccounts
-	audit               *audit.AdminAuditLogger
-	capture             *capture.Service
+	workspaceOrganization string
+	organizationService   *organization.Service
+	userService           *user.Service
+	suspended             SuspendedAccounts
+	audit                 *audit.AdminAuditLogger
+	capture               *capture.Service
 }
 
 // NewAdminOrganizationHandler wires the handler. auditLogger and captureSvc may
@@ -54,7 +56,7 @@ type AdminOrganizationHandler struct {
 // cached decision for the organization at once.
 func NewAdminOrganizationHandler(organizationService *organization.Service, userService *user.Service, suspended SuspendedAccounts, auditLogger *audit.AdminAuditLogger, captureSvc *capture.Service) *AdminOrganizationHandler {
 	return &AdminOrganizationHandler{organizationService: organizationService, userService: userService, suspended: suspended,
-		audit: auditLogger, capture: captureSvc}
+		audit: auditLogger, capture: captureSvc, workspaceOrganization: serviceruntime.Env("WORKSPACE_ORGANIZATION", "")}
 }
 
 type organizationMemberDTO struct {

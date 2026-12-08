@@ -12,6 +12,11 @@ type CLICreateOptions struct {
 	DefaultTeamID  int64
 }
 
+func workspaceRestricted(repo OrgBindingRepository) bool {
+	configured, ok := repo.(interface{ WorkspaceOrganizationID() int64 })
+	return ok && configured.WorkspaceOrganizationID() != 0
+}
+
 // ResolveCLIOrganization deliberately ignores the browser's active org when
 // there are several memberships. The approval must name the payer explicitly.
 func (s *APIKeyService) ResolveCLIOrganization(ctx context.Context, user identity.User, selected int64) (int64, error) {
@@ -38,6 +43,9 @@ func (s *APIKeyService) ResolveCLIOrganization(ctx context.Context, user identit
 	}
 	switch len(orgs) {
 	case 0:
+		if workspaceRestricted(repo) {
+			return 0, apikey.ErrNotOrgMember
+		}
 		return 0, nil
 	case 1:
 		return orgs[0].ID, nil

@@ -34,6 +34,7 @@ interface SwitchOrganizationOptions {
 
 interface OrganizationState {
   organizations: UserOrganization[];
+  workspaceOnly: boolean;
   activeOrganizationId: number | null;
   // True once fetchOrganizations has completed successfully at least once.
   // Distinguishes "confirmed zero organizations" from "haven't loaded yet" —
@@ -92,6 +93,7 @@ function loadedState(organizations: UserOrganization[]) {
 
 export const useOrganizationStore = create<OrganizationState>((set, get) => ({
   organizations: [],
+  workspaceOnly: false,
   activeOrganizationId: null,
   organizationsLoaded: false,
   isLoading: false,
@@ -107,7 +109,7 @@ export const useOrganizationStore = create<OrganizationState>((set, get) => ({
     try {
       const resp = await organizationService.listMine(signal);
       if (generation !== identityGeneration) return;
-      set(loadedState(resp.data ?? []));
+      set({ ...loadedState(resp.data ?? []), workspaceOnly: resp.workspace_only === true });
     } catch (err) {
       if (generation !== identityGeneration) return;
       set({
@@ -171,6 +173,7 @@ export const useOrganizationStore = create<OrganizationState>((set, get) => ({
     pendingOrganizations = null;
     set({
       organizations: [],
+      workspaceOnly: false,
       activeOrganizationId: null,
       organizationsLoaded: false,
       isLoading: false,

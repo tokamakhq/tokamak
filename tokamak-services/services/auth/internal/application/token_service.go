@@ -149,8 +149,8 @@ func (s *TokenService) Logout(ctx context.Context, refreshToken string) error {
 }
 
 // IssueSession mints a Tokamak session for an existing user. It is for sign-in
-// methods this service proves itself (the emailed one-time code), where no
-// identity provider issues a token. The pair refreshes through
+// methods this service verifies itself, including local credentials and direct
+// Google sign-in. The pair refreshes through
 // /auth/refresh-token and revokes through /auth/logout like any other
 // self-issued session.
 func (s *TokenService) IssueSession(ctx context.Context, user identity.User) (*AccessTokenResponse, error) {

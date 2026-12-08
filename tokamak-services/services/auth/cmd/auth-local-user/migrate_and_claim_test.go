@@ -69,8 +69,8 @@ func TestMigrateAndClaimFresh(t *testing.T) {
 		}
 	}
 	var applied int
-	if err := db.QueryRow(fmt.Sprintf(`SELECT count(*) FROM %q.schema_migrations`, schema)).Scan(&applied); err != nil || applied != 2 {
-		t.Fatalf("both migrations applied: %d %v", applied, err)
+	if err := db.QueryRow(fmt.Sprintf(`SELECT count(*) FROM %q.schema_migrations`, schema)).Scan(&applied); err != nil || applied != 3 {
+		t.Fatalf("all migrations applied: %d %v", applied, err)
 	}
 	if got, _ := runOut("check-keyring", "--fingerprint", "kr-1"); got != "match\n" {
 		t.Fatalf("check after claim: %q", got)

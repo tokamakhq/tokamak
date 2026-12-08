@@ -25,7 +25,9 @@ const (
 	localCredentialsUp   = "000002_local_credentials.up.sql"
 	localCredentialsDown = "000002_local_credentials.down.sql"
 	baselineTables       = 39
-	allMigrationTables   = baselineTables + 3
+	googleLinksUp        = "000003_google_signin_links.up.sql"
+	googleLinksDown      = "000003_google_signin_links.down.sql"
+	allMigrationTables   = baselineTables + 4
 )
 
 // openMigrationTestDB provisions a throwaway schema, runs the real auth

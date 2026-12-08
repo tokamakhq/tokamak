@@ -61,6 +61,7 @@ export function generateState(): string {
 type OAuthFlow = {
   codeVerifier: string;
   redirectUrl?: string;
+  directGoogle?: boolean;
   createdAt: number;
 };
 
@@ -71,6 +72,7 @@ export function storeOAuthState(data: {
   state: string;
   codeVerifier: string;
   redirectUrl?: string;
+  directGoogle?: boolean;
 }) {
   if (!oauthStatePattern.test(data.state)) {
     throw new Error("Invalid OAuth state");
@@ -89,6 +91,7 @@ export function storeOAuthState(data: {
       codeVerifier: data.codeVerifier,
       redirectUrl,
       createdAt: Date.now(),
+      ...(data.directGoogle && { directGoogle: true }),
     } satisfies OAuthFlow),
   );
   localStorage.removeItem(LOCAL_STORAGE_KEY.OAUTH_STATE);
@@ -99,6 +102,7 @@ export function storeOAuthState(data: {
 export function retrieveOAuthState(state: string): {
   codeVerifier: string;
   redirectUrl?: string;
+  directGoogle?: boolean;
 } | null {
   if (!oauthStatePattern.test(state)) return null;
   try {
@@ -108,7 +112,7 @@ export function retrieveOAuthState(state: string): {
     sessionStorage.removeItem(key);
     const flow: unknown = JSON.parse(stored);
     if (!flow || typeof flow !== "object") return null;
-    const { codeVerifier, redirectUrl, createdAt } = flow as Partial<OAuthFlow>;
+    const { codeVerifier, redirectUrl, createdAt, directGoogle } = flow as Partial<OAuthFlow>;
     if (
       typeof codeVerifier !== "string" ||
       !/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier) ||
@@ -116,9 +120,10 @@ export function retrieveOAuthState(state: string): {
       !Number.isFinite(createdAt) ||
       createdAt > Date.now() ||
       Date.now() - createdAt >= oauthFlowTTL ||
-      (redirectUrl !== undefined && typeof redirectUrl !== "string")
+      (redirectUrl !== undefined && typeof redirectUrl !== "string") ||
+      (directGoogle !== undefined && typeof directGoogle !== "boolean")
     ) return null;
-    return { codeVerifier, redirectUrl };
+    return { codeVerifier, redirectUrl, ...(directGoogle && { directGoogle: true }) };
   } catch {
     return null;
   }
@@ -161,6 +166,17 @@ export async function buildIdpAuthUrl(
   const { codeVerifier, codeChallenge } = await generatePKCE();
   const state = generateState();
 
+  if (provider === "google" && cfg.google_direct) {
+    const response = await postGoogle("start", { state, code_challenge: codeChallenge });
+    if (!response.ok) throw new Error("Google sign-in could not start.");
+    const { authorization_url } = await response.json() as { authorization_url: string };
+    const url = new URL(authorization_url);
+    if (url.origin !== "https://accounts.google.com" || url.pathname !== "/o/oauth2/v2/auth") {
+      throw new Error("Invalid Google sign-in redirect.");
+    }
+    storeOAuthState({ state, codeVerifier, redirectUrl, directGoogle: true });
+    return url.href;
+  }
   storeOAuthState({ state, codeVerifier, redirectUrl });
 
   const authEndpoint = `${cfg.auth_url}/realms/${cfg.auth_realm}/protocol/openid-connect/auth`;
@@ -244,9 +260,52 @@ async function postOIDCTokenGrant(
   return response.json();
 }
 
-/**
- * Exchange authorization code for tokens
- */
+function postGoogle(action: "start" | "token" | "link", body: Record<string, string>) {
+  return fetch(`${TOKAMAK_API_BASE_URL}auth/google/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function exchangeGoogleCode(
+  code: string,
+  state: string,
+  codeVerifier: string,
+): Promise<{ tokens: OAuthTokenResponse } | { linkEmail: string }> {
+  const response = await postGoogle("token", { code, state, code_verifier: codeVerifier });
+  if (response.status === 409) {
+    const body = await response.json() as { code?: unknown; email?: unknown };
+    if (body.code === "google_link_required" && typeof body.email === "string") {
+      return { linkEmail: body.email };
+    }
+  }
+  if (!response.ok) throw new Error("Google sign-in could not be verified.");
+  return { tokens: await response.json() as OAuthTokenResponse };
+}
+
+export class GoogleLinkError extends Error {}
+
+export async function linkGoogleAccount(password: string): Promise<OAuthTokenResponse> {
+  const response = await postGoogle("link", { password });
+  if (!response.ok) {
+    const details = await response.json().catch(() => null) as { code?: unknown } | null;
+    switch (details?.code) {
+      case "google_link_expired":
+        throw new GoogleLinkError("This Google sign-in has expired. Return to sign-in and start again.");
+      case "invalid_credentials":
+        throw new GoogleLinkError("That Tokamak password was rejected. Check your password and try again.");
+      case "rate_limited":
+        throw new GoogleLinkError("Too many attempts. Wait a minute and try again.");
+      default:
+        throw new GoogleLinkError("Your Google account could not be linked. Return to sign-in and start again.");
+    }
+  }
+  return response.json();
+}
+
+/** Exchange a brokered authorization code for tokens. */
 export async function exchangeCodeForTokens(
   code: string,
   codeVerifier: string,

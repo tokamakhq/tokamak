@@ -185,6 +185,18 @@ func (a *authorizer) handle(c *gin.Context) {
 	if req.Scope.Kind == contract.ScopeOrg && req.Scope.ID == 0 {
 		req.OrganizationID = identity.organizationID()
 	}
+	if workspace := a.store.WorkspaceOrganizationID(); workspace != 0 {
+		targetOrg := req.OrganizationID
+		if req.Scope.Kind == contract.ScopeOrg && req.Scope.ID != 0 {
+			targetOrg = req.Scope.ID
+		}
+		outsideWorkspace := (req.Scope.Kind == contract.ScopeOrg || req.Scope.Kind == contract.ScopeTeam) &&
+			(identity.organizationID() != workspace || (targetOrg != 0 && targetOrg != workspace))
+		if outsideWorkspace {
+			c.JSON(http.StatusOK, contract.AuthorizationCheckResponse{Reason: "workspace access denied"})
+			return
+		}
+	}
 
 	permissions := authrbac.RequestedPermissions(req)
 	if len(permissions) == 0 {
@@ -637,7 +649,11 @@ func (a *authorizer) handleListOrganizations(c *gin.Context) {
 			IsPersonal: m.IsPersonal,
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"data": out})
+	response := gin.H{"data": out}
+	if a.store.WorkspaceOrganizationID() != 0 {
+		response["workspace_only"] = true
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // handleSetActiveOrganization points the caller's active organization at the

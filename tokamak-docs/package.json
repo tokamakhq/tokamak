@@ -11,11 +11,11 @@
     "types:check": "fumadocs-mdx && next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "fumadocs-core": "16.19.7",
-    "fumadocs-mdx": "14.2.14",
-    "fumadocs-ui": "16.19.7",
-    "lucide-react": "^1.81.0",
-    "next": "16.4.6",
+    "fumadocs-core": "16.19.11",
+    "fumadocs-mdx": "14.3.2",
+    "fumadocs-ui": "16.19.11",
+    "lucide-react": "^1.88.0",
+    "next": "16.5.0",
     "next-themes": "^0.4.6",
     "react": "catalog:",
     "react-dom": "catalog:"
@@ -23,10 +23,10 @@
   "devDependencies": {
     "@tailwindcss/postcss": "catalog:",
     "@types/mdx": "^2.0.13",
-    "@types/node": "^25.5.0",
+    "@types/node": "^24.19.4",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "postcss": "^8.5.33",
+    "postcss": "^8.5.34",
     "tailwindcss": "catalog:",
     "typescript": "catalog:"
   }

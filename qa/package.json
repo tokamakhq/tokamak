@@ -15,12 +15,12 @@
     "record:e2e": "e2e run --config e2e.config.ts --exclude-tag judgment"
   },
   "devDependencies": {
-    "@ai-sdk/openai-compatible": "^3.0.96",
-    "@e2e-dev/web": "0.17.0",
-    "@playwright/test": "1.65.1",
-    "@types/node": "^25.9.4",
-    "ai": "^7.0.183",
-    "e2e": "0.25.0",
+    "@ai-sdk/openai-compatible": "^3.0.100",
+    "@e2e-dev/web": "0.17.2",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^24.19.4",
+    "ai": "^7.1.1",
+    "e2e": "0.26.1",
     "tsx": "4.23.15",
     "typescript": "catalog:",
     "zod": "4.6.7"

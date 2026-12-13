@@ -30,18 +30,18 @@ catalog:
 
   # Design-system primitives (clsx + tailwind-merge -> cn(); CVA for variants).
   clsx: ^2.1.1
-  tailwind-merge: ^3.7.1
+  tailwind-merge: ^3.7.3
   class-variance-authority: ^0.7.1
 
 
   # Storybook 10.x — react-vite builder (used by @tokamak/ui). 10.x drops the
   # @vitest/mocker 3.x dependency that 9.x pins (GHSA-82fw-gwwq-j7x9) and is
   # what @storybook/test-runner 0.26 requires.
-  storybook: ^10.6.9
-  '@storybook/react': ^10.6.9
-  '@storybook/react-vite': ^10.6.9
-  '@storybook/addon-a11y': ^10.6.9
-  '@storybook/addon-themes': ^10.6.9
+  storybook: ^10.6.10
+  '@storybook/react': ^10.6.10
+  '@storybook/react-vite': ^10.6.10
+  '@storybook/addon-a11y': ^10.6.10
+  '@storybook/addon-themes': ^10.6.10
   '@vitejs/plugin-react': ^5.1.1
 
 # Dependencies whose build/install scripts are allowed to run. pnpm v10 blocks

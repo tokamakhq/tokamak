@@ -13,7 +13,7 @@ ARG VERSION_TAG=dev
 # ─── Go: the three services, the local-user command and the launcher ──────────
 # Builder pinned like the per-service images; keep it equal to the toolchain
 # line of the module go.mod files.
-FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS go
+FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS go
 ARG VERSION_TAG
 ENV GOWORK=off CGO_ENABLED=0 GOOS=linux
 WORKDIR /src/services
